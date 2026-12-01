@@ -1,0 +1,55 @@
+# NoAITell
+
+> Browser-local AI text cleaner and writing-pattern inspector. Runs 100% on your device without uploading text.
+
+NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI formatting residue, invisible Unicode artifacts, tracking parameters, mixed-script homoglyphs, and formulaic writing patterns locally in the browser. It cleans selected formatting artifacts deterministically and flags writing patterns for human review—without rewriting your meaning, making authorship claims, or claiming to remove statistical vendor watermarks.
+
+## Core Capabilities & Honest Limits
+
+- **Local-only processing**: All inspection and cleaning run in client-side JavaScript. Draft text is never uploaded or stored on a server.
+- **Deterministic cleanup options**: Invisible characters (emoji-safe ZWJ/ZWNJ preservation), Markdown residue, English punctuation normalization, known link tracking parameters (e.g., `utm_source`), redundant whitespace, and mixed-script homoglyph normalization.
+- **Review-only cues**: Formulaic English and Chinese writing patterns, scaffold openers, and citation markers are highlighted for manual review and never silently rewritten.
+- **Honest scope**: Counts represent rule matches, not AI authorship probability. NoAITell does not verify authorship or remove statistical watermarks (such as OpenAI textGrain, Claude text watermarking, SynthID Text, or Grok API watermarking).
+- **Chrome extension & CLI skill**: The open-source repository (`knowhyai/noaitell`) also includes a local Chrome extension popup and local CLI skill reusing the same detection/cleaning engine.
+
+## Key Pages
+
+- [AI Text Cleaner (Homepage)](https://noaitell.com/): Interactive local cleaner and writing-pattern inspector.
+- [AI Tell Checker](https://noaitell.com/ai-tell-checker/): Review formulaic writing patterns and formatting locally.
+- [Invisible Character Remover](https://noaitell.com/invisible-character-remover/): Inspect and remove zero-width spaces and copy artifacts.
+- [Remove Em Dashes](https://noaitell.com/remove-em-dashes/): Review em-dash density and normalize English punctuation.
+- [AI Watermark Checker](https://noaitell.com/ai-watermark-checker/): Understand character artifacts vs. statistical watermarks.
+- [AI Text Watermark Remover](https://noaitell.com/ai-text-watermark-remover/): Clean copy artifacts with clear scope on statistical watermarks.
+- [Remove AI Watermark from Text](https://noaitell.com/remove-ai-watermark-from-text/): Practical guide to local text cleanup.
+- [ChatGPT Watermark & EU textGrain](https://noaitell.com/chatgpt-watermark/): How textGrain differs from invisible Unicode characters.
+- [OpenAI textGrain Explained](https://noaitell.com/textgrain/): Scope and limits of OpenAI statistical provenance.
+- [Claude Watermark Explained](https://noaitell.com/claude-watermark/): Overview of Claude text watermarking vs. formatting residue.
+- [Gemini AI Watermark Explained](https://noaitell.com/gemini-ai-watermark/): How Gemini SynthID Text differs from character artifacts.
+- [SynthID Detector & Facts](https://noaitell.com/synthid-detector/): What SynthID Text is and what character cleaners cannot do.
+- [Grok Watermark Explained](https://noaitell.com/grok-watermark/): Overview of Grok API watermarking and local text cleanup.
+- [Pricing](https://noaitell.com/pricing/): Free local plan (3 cleanings/day, 500 words/use, no login) and Pro tiers.
+- [Privacy Policy](https://noaitell.com/privacy/): Local processing, localStorage quota counter, and payment disclosures.
+- [Terms of Use](https://noaitell.com/terms/): Terms for local text inspection and formatting cleanup.
+- [Refund Policy](https://noaitell.com/refund/): Paid plan status and refund support contact.
+
+## More Free Tools by KNOWHY
+
+NoAITell is part of the KNOWHY network of independent, lightweight web tools:
+
+- [Curated Directory](https://knowhy.net/) — Curated AI & developer tools directory
+- [UI Design Techniques](https://design.knowhy.net/) — Interactive UI/UX patterns and techniques
+- [AI Model Specs & Pricing](https://models.knowhy.net/) — Compare LLM specifications, context limits, and API pricing
+- [Pixel VFX Recolor](https://pixjuice.knowhy.net/) — Browser-based pixel art & VFX recoloring tool
+- [AI News Flashes](https://news.knowhy.net/) — Concise AI industry updates and releases
+- [AI Tutorials](https://lab.knowhy.net/) — Practical AI engineering tutorials and workflows
+- [Startup & Funding Radar](https://scope.knowhy.net/) — Startup launches and funding intelligence
+- [Extensions & Utility Apps](https://apps.knowhy.net/) — Browser extensions and lightweight utilities
+- [Video Transcript Parser](https://parse.knowhy.net/) — Extract and structure video transcripts
+- [Quota Reset Monitor](https://reset.knowhy.net/) — Track AI service usage limits and reset windows
+- [Mini Web Games](https://game.knowhy.net/) — Quick browser-based mini games
+- [Temp Mail Service](https://mail.knowhy.net/) — Disposable temporary email addresses
+
+## Contact
+
+- Email: `noaitell@knowhy.net`
+- Sitemap: `https://noaitell.com/sitemap.xml`

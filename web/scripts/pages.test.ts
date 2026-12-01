@@ -26,12 +26,22 @@ it('contains substantive guide drafts and complete sitemap links', () => {
 it('ships social cards, contact details, real static tool content and matching FAQ schema', () => {
  for (const p of pages) {
   const html=readFileSync(resolve(root,'dist',p.slug,'index.html'),'utf8');
-  for (const key of ['og:title','og:description','og:url','og:type']) expect(html).toContain(`property="${key}"`);
-  expect(html).toContain('name="twitter:card"');
+  for (const key of ['og:site_name','og:title','og:description','og:url','og:type']) expect(html).toContain(`property="${key}"`);
+  for (const key of ['twitter:card','twitter:title','twitter:description']) expect(html).toContain(`name="${key}"`);
   expect(html).toContain(`property="og:url" content="https://noaitell.com${pathFor(p)}"`);
-  expect(html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1]).toContain('mailto:noaitell@knowhy.net');
+  const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1] ?? '';
+  expect(footer).toContain('mailto:noaitell@knowhy.net');
+  expect(footer).toContain('More free tools by KNOWHY');
+  for (const host of ['knowhy.net','design.knowhy.net','models.knowhy.net','pixjuice.knowhy.net','news.knowhy.net','lab.knowhy.net','scope.knowhy.net','apps.knowhy.net','parse.knowhy.net','reset.knowhy.net','game.knowhy.net','mail.knowhy.net']) {
+   expect(footer).toContain(`https://${host}/`);
+  }
   expect(html).not.toContain('Local cleaner loading');
-  if(p.tool) { expect(html).toContain('id="static-editor"'); expect(html).toContain('data-clarity-mask="true"'); }
+  if(p.tool) {
+   expect(html).toContain('id="static-editor"');
+   expect(html).toContain('data-clarity-mask="true"');
+   const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
+   expect(schemas.some(s => s['@type'] === 'SoftwareApplication')).toBe(true);
+  }
   if(p.faqs?.length) {
    const schema=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1]);
    expect(schema['@type']).toBe('FAQPage');
@@ -64,7 +74,9 @@ it('keeps home hierarchy, linked watermark details and preview pricing aligned',
  expect(html).toContain('U+200B U+034F U+2060 U+200B');
  expect(home.faqs.find(f=>f.answerHtml)?.answerHtml.match(/<a href=/g)).toHaveLength(5);
  expect(home.pricingCard).toContain('class="pricing-columns"');
- expect(home.pricingCard).toContain('Coming soon');
+ expect(home.pricingCard.toLowerCase()).toContain('coming soon');
  expect(home.pricingCard.match(/href=/g)).toHaveLength(1);
  for(const price of ['$4.99','$19.9','$199']) expect(home.pricingCard).toContain(price);
+ expect(readFileSync(resolve(root,'dist/llms.txt'),'utf8')).toContain('https://noaitell.com/');
+ expect(readFileSync(resolve(root,'dist/404.html'),'utf8')).toContain('noindex');
 });
