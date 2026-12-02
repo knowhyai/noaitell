@@ -1,0 +1,128 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { extname, relative, resolve } from 'node:path';
+import { expect, it } from 'vitest';
+
+// Whole-site consistency check over the production build: canonical URLs, internal links, the sitemap,
+// redirects and structured data must all agree with each other and with the trailing-slash URL shape.
+const root = resolve(import.meta.dirname, '..');
+const dist = resolve(root, 'dist');
+const ORIGIN = 'https://noaitell.com';
+const ROUTES = ['/', '/ai-tell-checker/', '/ai-text-watermark-remover/', '/ai-watermark-checker/', '/chatgpt-watermark/', '/claude-watermark/', '/gemini-ai-watermark/', '/grok-watermark/', '/invisible-character-remover/', '/pricing/', '/privacy/', '/refund/', '/remove-ai-watermark-from-text/', '/remove-em-dashes/', '/synthid-detector/', '/terms/', '/textgrain/'];
+/** A canonical route: slash-separated lower-case words, each followed by a slash. */
+const CANONICAL_PATH = /^\/(?:[a-z0-9-]+\/)*$/;
+
+const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(resolve(dir, entry.name)) : [resolve(dir, entry.name)]);
+const read = (file: string) => readFileSync(file, 'utf8');
+const routeOf = (file: string) => '/' + relative(dist, file).replace(/\\/g, '/').replace(/index\.html$/, '');
+const name = (file: string) => relative(dist, file);
+const links = (html: string) => [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map(m => m[1]!);
+const unescape = (text: string) => text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+/** The dist file an internal link must resolve to; 'external' for anything off-site. */
+function targetOf(href: string, file: string): string | 'external' {
+  let url: URL;
+  try { url = new URL(href, ORIGIN + routeOf(file)); } catch { return 'external'; }
+  if (url.origin !== ORIGIN) return 'external';
+  return resolve(dist, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));
+}
+
+const htmlFiles = walk(dist).filter(file => file.endsWith('.html'));
+const pages = htmlFiles.filter(file => !file.endsWith('404.html'));
+const textFiles = walk(dist).filter(file => /\.(html|xml|txt|json|svg)$/.test(file) || !extname(file));
+
+it('builds the 17 canonical routes and a 404 page', () => {
+  expect(pages.map(routeOf).sort()).toEqual([...ROUTES].sort());
+  expect(htmlFiles.map(routeOf)).toContain('/404.html');
+});
+
+it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: declares exactly one canonical and one og:url, both its own trailing-slash address', (_route, file) => {
+  const html = read(file), expected = ORIGIN + routeOf(file);
+  expect(html.match(/<link rel="canonical" href="([^"]+)">/g)).toEqual([`<link rel="canonical" href="${expected}">`]);
+  expect(html.match(/<meta property="og:url" content="([^"]+)">/g)).toEqual([`<meta property="og:url" content="${expected}">`]);
+  expect(html).toContain('<meta property="og:type" content="website">');
+});
+
+it.each(htmlFiles.map(file => [routeOf(file), file] as [string, string]))('%s: every internal link and asset uses the canonical trailing-slash shape and resolves to a built file', (_route, file) => {
+  const internal = links(read(file)).filter(href => targetOf(href, file) !== 'external');
+  expect(internal.length).toBeGreaterThanOrEqual(file.endsWith('404.html') ? 2 : 10);
+  for (const href of internal) {
+    if (/^https?:\/\//.test(href)) expect(href, 'absolute self-reference').toMatch(/^https:\/\/noaitell\.com\/(?:[a-z0-9-]+\/)*(?:[#].*)?$/);
+    const path = new URL(href, ORIGIN).pathname;
+    // Directory routes end with a slash; only real files may carry an extension.
+    if (!extname(path)) expect(path, `link ${href}`).toMatch(CANONICAL_PATH);
+    expect(existsSync(targetOf(href, file) as string), `dead link ${href} in ${name(file)}`).toBe(true);
+  }
+});
+
+it('never ships a pages.dev address or a plain-http self-link', () => {
+  expect(textFiles.length).toBeGreaterThan(20);
+  for (const file of textFiles) {
+    expect(read(file), name(file)).not.toContain('pages.dev');
+    expect(read(file), name(file)).not.toMatch(/http:\/\/noaitell\.com/);
+  }
+});
+
+it('lists every page exactly once in the sitemap, in canonical form, and nothing else', () => {
+  const locs = [...read(resolve(dist, 'sitemap.xml')).matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]!);
+  expect(new Set(locs).size).toBe(locs.length);
+  expect(locs.sort()).toEqual(ROUTES.map(route => ORIGIN + route).sort());
+  for (const loc of locs) expect(new URL(loc).pathname).toMatch(CANONICAL_PATH);
+  expect(read(resolve(dist, 'robots.txt'))).toContain('Sitemap: https://noaitell.com/sitemap.xml');
+});
+
+it('points redirects and llms.txt at the same canonical routes', () => {
+  const routes = pages.map(routeOf);
+  const redirects = read(resolve(dist, '_redirects')).split('\n').filter(line => line.trim()).map(line => line.split(/\s+/));
+  expect(redirects.length).toBeGreaterThanOrEqual(4);
+  for (const [from, to, status] of redirects) {
+    expect(status).toBe('301');
+    expect(from).toMatch(/^\/(?:[a-z0-9-]+\/?)?$/);
+    expect(to).toMatch(CANONICAL_PATH);
+    expect(routes).toContain(to);
+    expect(routes, 'a redirect source must not also be a built page').not.toContain(from);
+    expect(routes).not.toContain(from + '/');
+  }
+  const llms = read(resolve(dist, 'llms.txt'));
+  const urls = [...new Set([...llms.matchAll(/https:\/\/noaitell\.com[^\s)`]*/g)].map(m => m[0]))].filter(url => !url.endsWith('sitemap.xml'));
+  expect(urls.sort()).toEqual(ROUTES.map(route => ORIGIN + route).sort());
+});
+
+it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: ships valid, complete JSON-LD that matches the visible page', (_route, file) => {
+  const html = read(file);
+  const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]!));
+  for (const schema of schemas) {
+    expect(schema['@context']).toBe('https://schema.org');
+    expect(typeof schema['@type']).toBe('string');
+  }
+  // Every page that embeds the cleaner describes it as software; the policy and pricing pages do not.
+  const application = schemas.filter(s => s['@type'] === 'SoftwareApplication');
+  if (html.includes('id="app"')) {
+    expect(application).toHaveLength(1);
+    for (const key of ['name', 'url', 'applicationCategory', 'operatingSystem', 'browserRequirements', 'description']) expect(application[0][key], key).toBeTruthy();
+    expect(application[0].url).toBe(ORIGIN + routeOf(file));
+    expect(application[0].applicationCategory).toBe('UtilitiesApplication');
+    expect(application[0].offers).toMatchObject({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
+    expect(application[0].publisher).toMatchObject({ '@type': 'Organization', name: 'KNOWHY', url: 'https://knowhy.net/' });
+  } else expect(application).toHaveLength(0);
+  // FAQ rich results need one Question per visible accordion entry, each with an acceptedAnswer text.
+  const faq = schemas.filter(s => s['@type'] === 'FAQPage');
+  const visible = [...html.matchAll(/<details class="faq-card"><summary>(.*?)<span class="faq-icon"/gs)].map(m => unescape(m[1]!));
+  // Pages with content to describe carry structured data; a policy page without FAQs may carry none.
+  expect(schemas.length > 0 || (!visible.length && !html.includes('id="app"'))).toBe(true);
+  if (visible.length) {
+    expect(faq).toHaveLength(1);
+    expect(faq[0].mainEntity).toHaveLength(visible.length);
+    for (const [index, question] of faq[0].mainEntity.entries()) {
+      expect(question['@type']).toBe('Question');
+      expect(question.name).toBe(visible[index]);
+      expect(question.acceptedAnswer['@type']).toBe('Answer');
+      expect(question.acceptedAnswer.text.length).toBeGreaterThan(20);
+    }
+  } else expect(faq).toHaveLength(0);
+});
+
+it('keeps the 404 page out of the index and pointing home', () => {
+  const html = read(resolve(dist, '404.html'));
+  expect(html).toContain('<meta name="robots" content="noindex">');
+  expect(links(html)).toEqual(['/favicon.svg', '/']);
+  expect(read(resolve(dist, 'favicon.svg'))).toContain('<svg');
+});

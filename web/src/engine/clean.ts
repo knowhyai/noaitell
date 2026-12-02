@@ -2,11 +2,14 @@ import { analyze, emojiSafeInvisible } from './detect';
 import { mathematical, normaliseHomoglyph, normalizePunctuation } from './characters';
 import { markdownLinks, stripTracking } from './links';
 import { segment } from './segments';
-import type { CleanOptions, CleanResult } from './types';
+import type { CleanOptions, CleanResult, Finding } from './types';
 
 export const defaultOptions: CleanOptions = { invisible: true, markdown: true, typography: false, tracking: true, whitespace: true, homoglyph: false, plainText: true };
 
-export function clean(original: string, options: CleanOptions, ignoredIds?: ReadonlySet<string>): CleanResult {
+export type CleanDetail = CleanResult & { processedFindings: Finding[] };
+
+/** The same result as `clean`, plus the findings the applied edits actually changed, for per-category reporting. */
+export function cleanDetailed(original: string, options: CleanOptions, ignoredIds?: ReadonlySet<string>): CleanDetail {
   type Edit = CleanResult['changes'][number] & { ruleIds: string[] };
   const edits: Edit[] = [];
   const findings = analyze(original).findings;
@@ -102,7 +105,12 @@ export function clean(original: string, options: CleanOptions, ignoredIds?: Read
     (edit.ruleIds.includes(f.ruleId) && edit.start < f.end && edit.end > f.start) ||
     // A removed marker can also contain an entire whitespace finding.
     (edit.after === '' && edit.start <= f.start && edit.end >= f.end)
-  )).length;
+  ));
   const remaining = analyze(text).findings.length;
-  return { text, processed, remaining, changes: applied.map(({ ruleIds: _ruleIds, ...edit }) => edit) };
+  return { text, processed: processed.length, remaining, changes: applied.map(({ ruleIds: _ruleIds, ...edit }) => edit), processedFindings: processed };
+}
+
+export function clean(original: string, options: CleanOptions, ignoredIds?: ReadonlySet<string>): CleanResult {
+  const { processedFindings: _processedFindings, ...result } = cleanDetailed(original, options, ignoredIds);
+  return result;
 }

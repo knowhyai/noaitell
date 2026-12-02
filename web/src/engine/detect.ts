@@ -10,9 +10,29 @@ const make = (ruleId: string, category: Category, confidence: Confidence, start:
   id: `${ruleId}:${start}:${end}`, ruleId, category, confidence, start, end, text, label, why, cleanable,
 });
 
+// 0 = checked, 1 = inside a non-link exemption, 2 = inside a link only. One byte per position keeps
+// `blocked` O(match length); scanning `excluded` for every word made analysis quadratic on long documents.
+function exemptZones(length: number, excluded: Array<{ start: number; end: number; kind?: string }>): Uint8Array | null {
+  if (!excluded.length) return null;
+  const zones = new Uint8Array(length);
+  const span = (part: { start: number; end: number }) => [Math.max(0, Math.min(length, part.start)), Math.max(0, Math.min(length, part.end))] as const;
+  for (const part of excluded) if (part.kind === 'link') { const [from, to] = span(part); zones.fill(2, from, to); }
+  // A non-link exemption wins over a link one wherever the two overlap.
+  for (const part of excluded) if (part.kind !== 'link') { const [from, to] = span(part); zones.fill(1, from, to); }
+  return zones;
+}
+
 function deterministic(text: string, excluded: Array<{ start: number; end: number; kind?: string }>): Finding[] {
   const out: Finding[] = [];
-  const blocked = (start: number, end = start + 1, allowLink = false) => excluded.some(x => (!allowLink || x.kind !== 'link') && start < x.end && end > x.start);
+  const zones = exemptZones(text.length, excluded);
+  const blocked = (start: number, end = start + 1, allowLink = false) => {
+    if (!zones) return false;
+    for (let i = Math.max(0, start), last = Math.min(end, zones.length); i < last; i++) {
+      const zone = zones[i];
+      if (zone === 1 || (zone === 2 && !allowLink)) return true;
+    }
+    return false;
+  };
   for (const match of text.matchAll(invisible)) {
     const char = match[0], start = match.index;
     if (blocked(start)) continue;
