@@ -51,6 +51,18 @@ const EN_MARKER = /\b(?:firstly|first|secondly|second|thirdly|third|fourthly|fou
 // Finally/Lastly 恒为副词,无修饰名词用法,不作此要求。
 const EN_ORDINAL = /(?:first|firstly|second|secondly|third|thirdly|fourth|fourthly|fifth|fifthly)/i;
 const TERMINAL_RANK = 99;
+// Bounded-context forms of /[\n.!?;:]\s*$/ on the text before `end` and /^\s*[,:]/ on the text after `start`.
+// Slicing the whole body for every marker made the count quadratic on long documents.
+const afterBoundary = (text: string, end: number): boolean => {
+  let i = end;
+  while (i > 0 && /\s/.test(text[i - 1])) i--;
+  return i > 0 && /[\n.!?;:]/.test(text[i - 1]);
+};
+const beforeListPunctuation = (text: string, start: number): boolean => {
+  let i = start;
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return text[i] === ',' || text[i] === ':';
+};
 
 export function scaffoldChainCount(body: string): number {
   const chains = (ranks: number[]) => {
@@ -65,8 +77,8 @@ export function scaffoldChainCount(body: string): number {
   for (const match of body.matchAll(ZH_MARKER)) zh.push(ZH_ORDINAL.test(match[0]) ? ZH_NUMERAL.get(match[0][1])! : ZH_RANK.get(match[0]) ?? TERMINAL_RANK);
   const en: number[] = [];
   for (const match of body.matchAll(EN_MARKER)) {
-    if (match.index && !/[\n.!?;:]\s*$/.test(body.slice(0, match.index))) continue;
-    if (EN_ORDINAL.test(match[0]) && !/^\s*[,:]/.test(body.slice(match.index + match[0].length))) continue;
+    if (match.index && !afterBoundary(body, match.index)) continue;
+    if (EN_ORDINAL.test(match[0]) && !beforeListPunctuation(body, match.index + match[0].length)) continue;
     en.push(EN_RANK.get(match[0].toLowerCase()) ?? TERMINAL_RANK);
   }
   return chains(zh) + chains(en);

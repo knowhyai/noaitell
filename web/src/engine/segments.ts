@@ -1,5 +1,5 @@
 import type { Language, Segment } from './types';
-import { bareUrlRanges, markdownLinks } from './links';
+import { bareUrlRanges, markdownLinks, type MarkdownLink } from './links';
 
 export function detectLanguage(text: string): Language {
   const chinese = text.match(/[\u3400-\u9fff]/g)?.length || 0;
@@ -9,7 +9,9 @@ export function detectLanguage(text: string): Language {
 
 export function segment(text: string): Segment[] {
   const parts: Segment[] = [];
-  const links = markdownLinks(text);
+  // Links are looked up by opening bracket; searching the list for each `[` was quadratic in link count.
+  const linkAt = new Map<number, MarkdownLink>();
+  for (const link of markdownLinks(text)) if (!linkAt.has(link.start)) linkAt.set(link.start, link);
   const opening = /^ {0,3}(?:`{3,}|~{3,})[^\n]*$|^ {0,3}>[^\n]*$|`+|\[/gm;
   let at = 0, match: RegExpExecArray | null;
   const push = (start: number, end: number, excluded = false, kind?: Segment['kind'], codeStyle?: Segment['codeStyle']) => {
@@ -41,7 +43,7 @@ export function segment(text: string): Segment[] {
       kind = 'code';
       codeStyle = 'inline';
     } else {
-      const link = links.find(link => link.start === start);
+      const link = linkAt.get(start);
       if (!link) continue;
       end = link.end;
       kind = 'link';
@@ -58,7 +60,7 @@ export function segment(text: string): Segment[] {
 export function sentences(text: string, offset: number): Array<{ text: string; start: number; language: Language }> {
   const result: Array<{ text: string; start: number; language: Language }> = [];
   const urls = bareUrlRanges(text);
-  let start = 0;
+  let start = 0, next = 0;
   const push = (end: number) => {
     const value = text.slice(start, end);
     if (value.trim()) result.push({ text: value, start: offset + start, language: detectLanguage(value) });
@@ -69,7 +71,9 @@ export function sentences(text: string, offset: number): Array<{ text: string; s
     if (char === '\n') { push(i + 1); continue; }
     if (!/[.!?。！？]/.test(char)) continue;
     if (char === '.' && /\d/.test(text[i - 1] || '') && /\d/.test(text[i + 1] || '')) continue;
-    if (urls.some(url => i >= url.start && i < url.end)) continue;
+    // URL ranges are sorted and disjoint, so the scan position only moves forward through them.
+    while (next < urls.length && urls[next].end <= i) next++;
+    if (next < urls.length && i >= urls[next].start) continue;
     // Keep closing quotes with their sentence, so their language is consistent.
     while (/["'”’」』）)]/.test(text[i + 1] || '\0')) i++;
     push(i + 1);

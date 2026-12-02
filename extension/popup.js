@@ -101,7 +101,8 @@
   }
   function segment(text) {
     const parts = [];
-    const links = markdownLinks(text);
+    const linkAt = /* @__PURE__ */ new Map();
+    for (const link of markdownLinks(text)) if (!linkAt.has(link.start)) linkAt.set(link.start, link);
     const opening = /^ {0,3}(?:`{3,}|~{3,})[^\n]*$|^ {0,3}>[^\n]*$|`+|\[/gm;
     let at = 0, match;
     const push = (start, end, excluded = false, kind, codeStyle) => {
@@ -134,7 +135,7 @@
         kind = "code";
         codeStyle = "inline";
       } else {
-        const link = links.find((link2) => link2.start === start);
+        const link = linkAt.get(start);
         if (!link) continue;
         end = link.end;
         kind = "link";
@@ -150,7 +151,7 @@
   function sentences(text, offset) {
     const result2 = [];
     const urls = bareUrlRanges(text);
-    let start = 0;
+    let start = 0, next = 0;
     const push = (end) => {
       const value = text.slice(start, end);
       if (value.trim()) result2.push({ text: value, start: offset + start, language: detectLanguage(value) });
@@ -164,7 +165,8 @@
       }
       if (!/[.!?。！？]/.test(char)) continue;
       if (char === "." && /\d/.test(text[i - 1] || "") && /\d/.test(text[i + 1] || "")) continue;
-      if (urls.some((url) => i >= url.start && i < url.end)) continue;
+      while (next < urls.length && urls[next].end <= i) next++;
+      if (next < urls.length && i >= urls[next].start) continue;
       while (/["'”’」』）)]/.test(text[i + 1] || "\0")) i++;
       push(i + 1);
     }
@@ -173,20 +175,29 @@
   }
 
   // ../web/src/engine/characters.ts
-  var invisible = /[\u200B\u2060\u00AD\uFEFF\u200E\u200F\u202A-\u202E\u2066-\u2069\u200C\u200D\u00A0\u202F\u2000-\u200A\u3000]/g;
+  var microsoftMark = "​͏⁠​";
+  var literal = (char) => "\\u" + char.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0");
+  var invisible = new RegExp([...microsoftMark].map(literal).join("") + "|[\\u200B\\u2060\\u00AD\\uFEFF\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069\\u200C\\u200D\\u00A0\\u202F\\u2000-\\u200A\\u3000]", "g");
+  var spaceLike = /^[\u00A0\u202F\u2000-\u200A\u3000]$/;
+  var pointBefore = (text, end) => {
+    if (end <= 0) return "";
+    const last = text.charCodeAt(end - 1), lead = end > 1 ? text.charCodeAt(end - 2) : 0;
+    return last >= 56320 && last <= 57343 && lead >= 55296 && lead <= 56319 ? text.slice(end - 2, end) : text.slice(end - 1, end);
+  };
+  var pointAfter = (text, start) => start < text.length ? String.fromCodePoint(text.codePointAt(start)) : "";
   function meaningfulJoiner(text, index) {
-    const before = [...text.slice(0, index)];
-    const after = [...text.slice(index + 1)];
     const modifier = /[\p{M}\p{Emoji_Modifier}]/u;
-    while (before.length && modifier.test(before.at(-1))) before.pop();
-    while (after.length && modifier.test(after[0])) after.shift();
     const neighbor = /[\p{L}\p{Extended_Pictographic}\p{S}]/u;
-    return neighbor.test(before.at(-1) || "") && neighbor.test(after[0] || "");
+    let before = index, left = pointBefore(text, before);
+    while (left && modifier.test(left)) left = pointBefore(text, before -= left.length);
+    let after = index + 1, right = pointAfter(text, after);
+    while (right && modifier.test(right)) right = pointAfter(text, after += right.length);
+    return neighbor.test(left) && neighbor.test(right);
   }
   function emojiSafeInvisible(text) {
     return text.replace(invisible, (char, index) => {
       if ((char === "‌" || char === "‍") && meaningfulJoiner(text, index)) return char;
-      return /^[\u00A0\u202F\u2000-\u200A\u3000]$/.test(char) ? " " : "";
+      return spaceLike.test(char) ? " " : "";
     });
   }
   function mixedWord(word) {
@@ -265,6 +276,16 @@
   var EN_MARKER = /\b(?:firstly|first|secondly|second|thirdly|third|fourthly|fourth|fifthly|fifth|lastly|finally)\b/gi;
   var EN_ORDINAL = /(?:first|firstly|second|secondly|third|thirdly|fourth|fourthly|fifth|fifthly)/i;
   var TERMINAL_RANK = 99;
+  var afterBoundary = (text, end) => {
+    let i = end;
+    while (i > 0 && /\s/.test(text[i - 1])) i--;
+    return i > 0 && /[\n.!?;:]/.test(text[i - 1]);
+  };
+  var beforeListPunctuation = (text, start) => {
+    let i = start;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    return text[i] === "," || text[i] === ":";
+  };
   function scaffoldChainCount(body) {
     const chains = (ranks) => {
       let count = 0, run = 0, last = 0;
@@ -288,8 +309,8 @@
     for (const match of body.matchAll(ZH_MARKER)) zh.push(ZH_ORDINAL.test(match[0]) ? ZH_NUMERAL.get(match[0][1]) : ZH_RANK.get(match[0]) ?? TERMINAL_RANK);
     const en = [];
     for (const match of body.matchAll(EN_MARKER)) {
-      if (match.index && !/[\n.!?;:]\s*$/.test(body.slice(0, match.index))) continue;
-      if (EN_ORDINAL.test(match[0]) && !/^\s*[,:]/.test(body.slice(match.index + match[0].length))) continue;
+      if (match.index && !afterBoundary(body, match.index)) continue;
+      if (EN_ORDINAL.test(match[0]) && !beforeListPunctuation(body, match.index + match[0].length)) continue;
       en.push(EN_RANK.get(match[0].toLowerCase()) ?? TERMINAL_RANK);
     }
     return chains(zh) + chains(en);
@@ -308,9 +329,31 @@
     why,
     cleanable
   });
+  function exemptZones(length, excluded) {
+    if (!excluded.length) return null;
+    const zones = new Uint8Array(length);
+    const span = (part) => [Math.max(0, Math.min(length, part.start)), Math.max(0, Math.min(length, part.end))];
+    for (const part of excluded) if (part.kind === "link") {
+      const [from, to] = span(part);
+      zones.fill(2, from, to);
+    }
+    for (const part of excluded) if (part.kind !== "link") {
+      const [from, to] = span(part);
+      zones.fill(1, from, to);
+    }
+    return zones;
+  }
   function deterministic(text, excluded) {
     const out = [];
-    const blocked = (start, end = start + 1, allowLink = false) => excluded.some((x) => (!allowLink || x.kind !== "link") && start < x.end && end > x.start);
+    const zones = exemptZones(text.length, excluded);
+    const blocked = (start, end = start + 1, allowLink = false) => {
+      if (!zones) return false;
+      for (let i = Math.max(0, start), last = Math.min(end, zones.length); i < last; i++) {
+        const zone = zones[i];
+        if (zone === 1 || zone === 2 && !allowLink) return true;
+      }
+      return false;
+    };
     for (const match of text.matchAll(invisible)) {
       const char = match[0], start = match.index;
       if (blocked(start)) continue;
@@ -404,7 +447,7 @@
 
   // ../web/src/engine/clean.ts
   var defaultOptions = { invisible: true, markdown: true, typography: false, tracking: true, whitespace: true, homoglyph: false, plainText: true };
-  function clean(original2, options) {
+  function cleanDetailed(original2, options, ignoredIds) {
     const edits = [];
     const findings = analyze(original2).findings;
     const parts = segment(original2);
@@ -470,7 +513,13 @@
         removeDelimiter(end - 2, end);
       }
     }
-    const ordered = edits.sort((a, b) => a.start - b.start || a.end - b.end);
+    const ignored2 = [...ignoredIds ?? []].map((id) => {
+      const [ruleId, start, end] = id.split(":");
+      return { ruleId, start: +start, end: +end };
+    });
+    const ordered = edits.filter((edit) => !ignored2.some(
+      (f) => edit.ruleIds.includes(f.ruleId) && edit.start < f.end && edit.end > f.start
+    )).sort((a, b) => a.start - b.start || a.end - b.end);
     let text = "", at = 0;
     const applied = [];
     for (const edit of ordered) {
@@ -483,9 +532,13 @@
     const processed = findings.filter((f) => f.cleanable && applied.some(
       (edit) => edit.ruleIds.includes(f.ruleId) && edit.start < f.end && edit.end > f.start || // A removed marker can also contain an entire whitespace finding.
       edit.after === "" && edit.start <= f.start && edit.end >= f.end
-    )).length;
+    ));
     const remaining = analyze(text).findings.length;
-    return { text, processed, remaining, changes: applied.map(({ ruleIds: _ruleIds, ...edit }) => edit) };
+    return { text, processed: processed.length, remaining, changes: applied.map(({ ruleIds: _ruleIds, ...edit }) => edit), processedFindings: processed };
+  }
+  function clean(original2, options, ignoredIds) {
+    const { processedFindings: _processedFindings, ...result2 } = cleanDetailed(original2, options, ignoredIds);
+    return result2;
   }
 
   // src/popup.ts

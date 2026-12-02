@@ -88,3 +88,36 @@ checks, and must not promise full watermark removal.
 `scripts/i18n.test.ts` covers config validation, the one-locale switcher
 behavior, and per-locale page generation, hreflang, noindex and sitemap output
 using a temporary fixture directory; no second locale exists in real content.
+
+## R2: X-Ray view, one-click examples and local files
+
+The workbench (`src/main.ts`) has a third tab, **X-Ray**, a read-only rendering of the source text
+in which each invisible character becomes a labeled badge (`[ZWSP]`, `[NNBSP]`, `[SHY]`, `[MSWM]` for
+the documented Microsoft sequence) with its code point, and every other finding a soft mark.
+
+- `src/xray.ts` only lays out and escapes what `analyze()` already found; it detects nothing. The
+  badge labels come from the catalogue next to the `invisible` pattern in `src/engine/characters.ts`,
+  so detection, cleaning and display share one definition of "invisible".
+- A category pill bar (invisible characters / unusual spaces / typography and dashes / total changes)
+  shows live counts and what the last cleaning changed in each category. Its text states that
+  statistical watermarks cannot be found or removed by character cleaning.
+- Previews stop at 100,000 characters or 3,000 marks and say so; the counts always cover the whole text.
+  The panel is only built while its tab is shown, and never draws marks for stale text.
+- Three examples in `src/examples.ts` load with X-Ray open; `Clear` resets the workbench.
+- `src/files.ts` handles `.txt` and `.md` files (up to 20, 2 MB each) read in the browser with
+  `Blob.arrayBuffer()`. Nothing is uploaded. Inspecting is free; **cleaning a file goes through the
+  same daily allowance and 500-word limit as pasted text**, because that limit is what the Free plan
+  promises and batch scale is a Pro feature. Cleaned files download as `<name>-cleaned.<ext>`, one by
+  one, merged, or as a text report.
+
+Tests: `src/engine/golden.test.ts` hashes 751 pseudo-random inputs against values recorded before the
+R2 engine performance work (the engine used to be quadratic on long text: exempt-range lookups,
+joiners and ordinal markers), so any change in detection or cleaning output fails there.
+`src/xray.test.ts`, `src/examples.test.ts`, `src/files.test.ts`, `src/main-r2.test.ts` and
+`src/style.test.ts` cover the X-Ray layout, escaping, examples, file handling, the workbench and
+WCAG AA contrast of the new controls in both themes. `scripts/seo.test.ts` checks the whole build:
+canonical and `og:url` on every page, trailing-slash internal links with no dead links, sitemap and
+`llms.txt` against the 17 routes, and FAQPage / SoftwareApplication structured data.
+
+After changing anything under `src/engine/`, rebuild and test the other two consumers so all three
+stay on one engine: `cd extension && npm run build && npm test` and `cd skill && npm run build && npm test`.

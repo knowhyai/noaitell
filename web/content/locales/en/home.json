@@ -23,6 +23,14 @@
       "question": "How do vendor watermarks and Unicode artifacts differ?",
       "answer": "Among the vendor systems covered here, Microsoft Windows AI text APIs are the character-based exception: Microsoft documents the sequence U+200B U+034F U+2060 U+200B. OpenAI textGrain, Claude watermarking, SynthID Text and Grok API watermarking use statistical signals. Statistical watermarks encode signals through word choice, not hidden characters. Heavy rewriting can disrupt those signals, but character cleaning cannot; this app does not perform heavy rewriting.",
       "answerHtml": "Among the vendor systems covered here, Microsoft Windows AI text APIs are the character-based exception: <a href=\"https://learn.microsoft.com/en-us/windows/ai/apis/text-watermarking\">Microsoft documents</a> the sequence U+200B U+034F U+2060 U+200B. <a href=\"https://openai.com/index/eu-text-provenance/\">OpenAI textGrain</a>, <a href=\"https://anthropic.com/news/claude-text-watermark\">Claude watermarking</a>, <a href=\"https://ai.google.dev/responsible/docs/safeguards/synthid\">SynthID Text</a> and <a href=\"https://docs.x.ai/developers/advanced-api-usage/watermarking\">Grok API watermarking</a> use statistical signals. Statistical watermarks encode signals through word choice, not hidden characters. Heavy rewriting can disrupt those signals, but character cleaning cannot; this app does not perform heavy rewriting."
+    },
+    {
+      "question": "Can I clean a .txt or .md file?",
+      "answer": "Yes. Drop or choose up to 20 .txt or .md files of 2 MB or less. They are read in your browser only; nothing is uploaded. Inspecting a file is free. Cleaning a file uses the same allowance as pasted text: one of your 3 daily cleanings, up to 500 words each. Cleaned files download with a -cleaned suffix in the name."
+    },
+    {
+      "question": "What does the X-Ray view show?",
+      "answer": "X-Ray marks what the current rules found. Invisible characters appear as labeled badges with their Unicode code points, and unusual spaces and punctuation as soft highlights. It reports rule matches only. Statistical watermarks such as SynthID are encoded in word choice, so character cleaning can neither find nor remove them."
     }
   ],
   "pricingCard": "<section class=\"pricing-card\"><h2>Start with the free plan</h2><div class=\"pricing-columns\"><div><h3>Free</h3><ul class=\"check-list\"><li>3 cleanings per day on this device</li><li>500 words per cleaning</li><li>No sign-up</li><li>Local processing; text is not uploaded</li></ul></div><div><h3>Pro</h3><ul class=\"pro-tiers\"><li><strong>$4.99</strong> / day</li><li><strong>$19.90</strong> / month</li><li><strong>$199</strong> / year</li></ul><p class=\"fine-print\">Day Pass and Monthly can be purchased on the pricing page. Yearly is coming soon. Unlocking higher in-app limits after payment is the next step.</p></div></div><a class=\"primary\" href=\"/pricing/\">Explore pricing →</a></section>",
