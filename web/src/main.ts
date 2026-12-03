@@ -4,6 +4,7 @@ import './style.css';
 import { analyze, defaultOptions, type Analysis, type CleanOptions, type Finding } from './engine';
 import { cleanDetailed, type CleanDetail } from './engine/clean';
 import { esc } from './escape';
+import { englishFinding } from './finding-copy';
 import { examples } from './examples';
 import { explain, layoutXray, truncationNotice, xrayCounts, xrayHtml, type XRayGroup } from './xray';
 import { ACCEPT_ATTRIBUTE, FILE_LIMITS, FileTextError, batchReport, downloadText, formatSize, freeSkipReason, mergeCleaned, mergeName, readFailure, readFileText, rejectionNote, resultName, validateFiles, type BatchSummary, type FileLike } from './files';
@@ -31,7 +32,7 @@ const sortedActive=()=>[...active()].sort((a,b)=>a.start-b.start);
 function renderBackdrop(){ const bd=document.querySelector<HTMLDivElement>('#backdrop'); if(!bd)return; let pos=0,html=''; const findings=showHighlights&&!stale?renderable():[]; for(const f of [...findings].sort((a,b)=>a.start-b.start)){ if(f.start<pos)continue; html+=esc(original.slice(pos,f.start))+`<mark class="${f.category}" data-finding="${f.id}">${esc(original.slice(f.start,f.end))}</mark>`;pos=f.end;} bd.innerHTML=html+esc(original.slice(pos))+'\n\u200b'; syncScroll(); }
 function syncScroll(){ const ed=document.querySelector<HTMLTextAreaElement>('#editor'), bd=document.querySelector<HTMLElement>('#backdrop'); if(!ed||!bd)return; bd.scrollTop=ed.scrollTop; // 16px = .editor-backdrop padding; a classic scrollbar shrinks the textarea's wrap width, so the backdrop needs the same inset.
 const sbw=ed.offsetWidth-ed.clientWidth; bd.style.paddingRight=(16+sbw)+'px'; }
-function findingRow(f:Finding){return `<article class="finding ${f.category}" data-find="${f.id}"><div class="finding-head"><span class="pill">${f.cleanable?'Cleanable':'Review'}</span><strong>${esc(f.label)}</strong> <code>${esc(f.text)}</code></div><p>${esc(f.why)}</p><div class="finding-actions"><button data-ignore="${f.id}">${f.ignored?'Ignored':'Ignore'}</button><button data-locate="${f.id}">Locate</button></div></article>`}
+function findingRow(f:Finding){const copy=englishFinding(f);return `<article class="finding ${f.category}" data-find="${f.id}"><div class="finding-head"><span class="pill">${f.cleanable?'Cleanable':'Review'}</span><strong>${esc(copy.label)}</strong> <code data-source-text>${esc(f.text)}</code></div><p>${esc(copy.why)}</p><div class="finding-actions"><button data-ignore="${f.id}">${f.ignored?'Ignored':'Ignore'}</button><button data-locate="${f.id}">Locate</button></div></article>`}
 // A long text can hold tens of thousands of matches, and drawing every card froze the page. The list shows
 // the first few hundred; the counts above it stay complete and Previous/Next still walk every match.
 const CARD_LIMIT=200;

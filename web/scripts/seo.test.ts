@@ -101,7 +101,7 @@ it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: ships
     expect(application[0].url).toBe(ORIGIN + routeOf(file));
     expect(application[0].applicationCategory).toBe('UtilitiesApplication');
     expect(application[0].offers).toMatchObject({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
-    expect(application[0].publisher).toMatchObject({ '@type': 'Organization', name: 'KNOWHY', url: 'https://knowhy.net/' });
+    expect(application[0].publisher).toMatchObject({ '@type': 'Organization', name: 'NoAITell', url: ORIGIN + '/' });
   } else expect(application).toHaveLength(0);
   // FAQ rich results need one Question per visible accordion entry, each with an acceptedAnswer text.
   const faq = schemas.filter(s => s['@type'] === 'FAQPage');

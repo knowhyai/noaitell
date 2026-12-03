@@ -4,6 +4,7 @@ import type { Finding } from './engine/types';
 import { codePoint, describeInvisible } from './engine/characters';
 import type { CleanDetail } from './engine/clean';
 import { esc } from './escape';
+import { englishFinding } from './finding-copy';
 
 export type XRayGroup = 'invisible' | 'space' | 'typography';
 export type XRayCounts = Record<XRayGroup, number> & { watermark: number };
@@ -49,7 +50,7 @@ function nodeFor(finding: Finding, end: number): XRayNode {
     return { finding, end, badge: true, watermark: mark.group === 'watermark', group: mark.group === 'space' ? 'space' : 'invisible', label: mark.label, name: mark.name, codePoints: mark.codePoints };
   }
   const name = finding.ruleId === 'PUNC01' ? punctuation[finding.text] : undefined;
-  return { finding, end, badge: false, watermark: false, group: name ? 'typography' : 'other', label: name ?? finding.label, name: name ?? finding.label, codePoints: name ? [codePoint(finding.text)] : [] };
+  return { finding, end, badge: false, watermark: false, group: name ? 'typography' : 'other', label: name ?? englishFinding(finding).label, name: name ?? englishFinding(finding).label, codePoints: name ? [codePoint(finding.text)] : [] };
 }
 
 /**

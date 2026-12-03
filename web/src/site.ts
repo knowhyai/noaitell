@@ -1,3 +1,9 @@
+import { initAds, installAdPlacementBridge } from './ads';
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  initAds();
+  installAdPlacementBridge();
+}
+
 export function proNotificationURL(email: string): string {
   return `mailto:noaitell@knowhy.net?subject=${encodeURIComponent('Notify me: NoAITell Pro')}&body=${encodeURIComponent(`Please notify me when NoAITell Pro launches.\nEmail: ${email}`)}`;
 }

@@ -35,22 +35,9 @@ NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI form
 - [Terms of Use](https://noaitell.com/terms/): Terms for local text inspection and formatting cleanup.
 - [Refund Policy](https://noaitell.com/refund/): Paid plan status and refund support contact.
 
-## More Free Tools by KNOWHY
+## Advertising and privacy
 
-NoAITell is part of the KNOWHY network of independent, lightweight web tools:
-
-- [Curated Directory](https://knowhy.net/) — Curated AI & developer tools directory
-- [UI Design Techniques](https://design.knowhy.net/) — Interactive UI/UX patterns and techniques
-- [AI Model Specs & Pricing](https://models.knowhy.net/) — Compare LLM specifications, context limits, and API pricing
-- [Pixel VFX Recolor](https://pixjuice.knowhy.net/) — Browser-based pixel art & VFX recoloring tool
-- [AI News Flashes](https://news.knowhy.net/) — Concise AI industry updates and releases
-- [AI Tutorials](https://lab.knowhy.net/) — Practical AI engineering tutorials and workflows
-- [Startup & Funding Radar](https://scope.knowhy.net/) — Startup launches and funding intelligence
-- [Extensions & Utility Apps](https://apps.knowhy.net/) — Browser extensions and lightweight utilities
-- [Video Transcript Parser](https://parse.knowhy.net/) — Extract and structure video transcripts
-- [Quota Reset Monitor](https://reset.knowhy.net/) — Track AI service usage limits and reset windows
-- [Mini Web Games](https://game.knowhy.net/) — Quick browser-based mini games
-- [Temp Mail Service](https://mail.knowhy.net/) — Disposable temporary email addresses
+NoAITell is an independent text utility. Advertising slots are disabled during review. The AdSense review script is restricted to the production hostname and is blocked by the local noads preference or Global Privacy Control. Consent Mode v2 defaults all four storage and advertising signals to denied worldwide, including the EEA, UK and Switzerland. Consent Mode does not replace a Google-certified TCF CMP. Text inspection and cleanup remain entirely local.
 
 ## Contact
 

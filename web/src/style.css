@@ -1411,70 +1411,6 @@ input[type='email'] {
   color: var(--muted);
 }
 
-.knowhy-tools {
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border-soft);
-}
-.knowhy-tools-title {
-  margin: 0 0 10px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--muted);
-  max-width: none;
-}
-.knowhy-tools-grid {
-  list-style: none;
-  margin: 0 -10px;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px 10px;
-}
-.knowhy-tools-grid li { min-width: 0; }
-.knowhy-tools-grid a {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-height: 48px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  text-decoration: none;
-  color: var(--body);
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-}
-.knowhy-tools-grid a span {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--text);
-}
-.knowhy-tools-grid a small {
-  font-size: 11px;
-  font-family: var(--mono);
-  color: var(--muted);
-  line-height: 1.25;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.knowhy-tools-grid a:hover {
-  background: var(--card);
-  border-color: var(--border);
-}
-.knowhy-tools-grid a:hover span { color: var(--accent); }
-.knowhy-tools-grid a:active { background: var(--surface-subtle); }
-
-/* ---- Tablet breakpoint ---- */
-@media (max-width: 960px) {
-  .knowhy-tools-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
 /* ---- Mobile (390px and below 768px) ---- */
 @media (max-width: 767px) {
   .site-nav { min-height: 54px; gap: 4px 12px; }
@@ -1517,8 +1453,6 @@ input[type='email'] {
   .faq-card summary { padding: 16px; font-size: 18px; }
   .faq-answer { padding: 0 16px 16px; }
   .footer-links { font-size: 13px; gap: 0 5px; }
-  .knowhy-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin: 0 -8px; }
-  .knowhy-tools-grid a { padding: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
