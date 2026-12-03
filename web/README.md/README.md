@@ -121,3 +121,41 @@ canonical and `og:url` on every page, trailing-slash internal links with no dead
 
 After changing anything under `src/engine/`, rebuild and test the other two consumers so all three
 stay on one engine: `cd extension && npm run build && npm test` and `cd skill && npm run build && npm test`.
+
+## R3: English findings and advertising review
+
+`src/finding-copy.ts` owns English display copy for every current rule, including experimental
+rules. Cards and X-Ray descriptions use this layer; the shared engine, extension and CLI reports
+retain their existing output. Source excerpts remain verbatim, including Chinese text. Real DOM
+tests exercise all three examples, input, X-Ray and cleaning, and exempt only source/result text
+from the English UI assertion.
+
+`public/ads.txt` authorizes the supplied Google publisher. `scripts/consent.mjs` initializes
+Consent Mode v2 synchronously before optional tags: all four signals default to denied worldwide,
+with explicit defaults for the 32 EEA/UK/Swiss regions. GPC also keeps them denied.
+`src/ads.ts` loads the async review script only on the exact `noaitell.com` hostname. It pauses
+AdSense requests before loading, blocks GPC and unavailable storage, and supports the persistent
+`?noads=1` opt-out / `?noads=0` reset. Resetting the opt-out never grants consent.
+
+`ads_enabled = false` keeps every placement absent during review. The future manual placement
+is below article content on tool pages only. The switch is deliberately insufficient to invent
+account configuration: before serving ads, the operator must supply a real AdSense slot, disable
+Auto ads/overlays in the publisher account, and configure a Google-certified TCF CMP. Its adapter
+must validate the TCF result, update Consent Mode, then dispatch
+`new CustomEvent('noaitell:ad-consent', { detail: { slot: actualSlotId, consentGranted: true } })`.
+After switching `ads_enabled` to true, that adapter can mount one labeled slot; withdrawal with
+`consentGranted: false` pauses requests and removes it. No CMP, slot ID or approval is fabricated
+by this repository. Consent Mode is not a CMP or evidence of AdSense approval.
+
+Policy references: [Google consent defaults](https://developers.google.com/tag-platform/security/guides/consent),
+[certified CMP requirements](https://support.google.com/adsense/answer/13554116?hl=en),
+[required privacy disclosures](https://support.google.com/adsense/answer/1348695?hl=en), and
+[pausing ad requests](https://support.google.com/adsense/answer/9042142?hl=en).
+
+Browser verification uses `scripts/qa-r3.mjs` against `vite preview`; `scripts/qa-ads-r3.mjs`
+serves intercepted requests directly from the local `dist/` files.
+Set `PLAYWRIGHT_MODULE` to an installed Playwright module, `QA_CHROME` to the Chrome executable,
+and optionally `QA_ORIGIN` / `QA_OUTPUT`. The advertising scenarios intercept all requests and
+serve the local build under simulated hosts; they never visit production or request real ads.
+NoAITell's footer, publisher schema and `llms.txt` present the independent brand without a
+network-wide tools link matrix. The existing support email remains available.

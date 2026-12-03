@@ -10,10 +10,12 @@
     "check:functions": "tsc -p tsconfig.functions.json"
   },
   "devDependencies": {
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "20.5.6",
+    "jsdom": "^26.1.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
-    "vitest": "^2.1.8",
-    "@types/node": "20.5.6"
+    "vitest": "^2.1.8"
   },
   "dependencies": {
     "@waffo/pancake-ts": "0.27.0"

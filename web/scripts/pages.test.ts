@@ -31,10 +31,8 @@ it('ships social cards, contact details, real static tool content and matching F
   expect(html).toContain(`property="og:url" content="https://noaitell.com${pathFor(p)}"`);
   const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1] ?? '';
   expect(footer).toContain('mailto:noaitell@knowhy.net');
-  expect(footer).toContain('More free tools by KNOWHY');
-  for (const host of ['knowhy.net','design.knowhy.net','models.knowhy.net','pixjuice.knowhy.net','news.knowhy.net','lab.knowhy.net','scope.knowhy.net','apps.knowhy.net','parse.knowhy.net','reset.knowhy.net','game.knowhy.net','mail.knowhy.net']) {
-   expect(footer).toContain(`https://${host}/`);
-  }
+  expect(footer).toContain('NoAITell · Runs locally');
+  expect(footer).not.toMatch(/https:\/\/[^\"]*knowhy\.net/);
   expect(html).not.toContain('Local cleaner loading');
   if(p.tool) {
    expect(html).toContain('id="static-editor"');
