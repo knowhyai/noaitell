@@ -1,0 +1,22 @@
+{
+  "slug": "markdown-cleaner",
+  "title": "Markdown Cleaner: ChatGPT & Claude to Plain Text | NoAITell",
+  "h1": "Markdown Cleaner",
+  "description": "Turn ChatGPT and Claude Markdown into plain text for Google Docs, Word, email, or WeChat. Keep paragraphs and compare the result before copying.",
+  "tool": true,
+  "toolCopy": {
+    "cleanLabel": "Clean Markdown",
+    "trustLine": "Processed locally in your browser."
+  },
+  "body": "<h2>Turn a chat reply into paste-ready prose</h2><p>Paste the copied reply into the editor, choose whether to keep paragraph breaks, and select Clean Markdown. The cleaner strips heading and list markers, emphasis syntax, common inline citation markers, and fenced-code wrappers. The text inside a code fence remains in the output. Compare the cleaned copy before moving it into a document or email.</p><h2>Review citations before publishing</h2><p>Numeric markers such as [1] can be part of a formal reference list. Copy important sources separately before stripping their markers. A plain-text result contains the original words with formatting edits, so the author still decides which citations, headings, and list structure the publication needs.</p>",
+  "faqs": [
+    {
+      "question": "Can I keep paragraph breaks?",
+      "answer": "Yes. Keep paragraph breaks is selected by default. Turn it off to flatten the result to one line."
+    },
+    {
+      "question": "Is the Markdown sent to a server?",
+      "answer": "The editor reads and cleans Markdown entirely in your browser. The daily quota stores a date and count on this device."
+    }
+  ]
+}

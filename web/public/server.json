@@ -1,0 +1,9 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.noaitell/noaitell",
+  "title": "NoAITell",
+  "description": "Deterministic writing-cue audit, Unicode and Markdown cleanup, and line-referenced editing prompts.",
+  "version": "1.0.0",
+  "websiteUrl": "https://noaitell.com/mcp/",
+  "remotes": [{ "type": "streamable-http", "url": "https://noaitell.com/api/mcp" }]
+}

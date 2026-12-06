@@ -1,6 +1,8 @@
 import landing from '../content/locales/en/home.json';
 import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday } from './quota';
 import './style.css';
+import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type Tell } from './lib/ai-tell-engine';
+import { annotatedText, auditSamples, bindTellDetails, copyText, sideBySide, telemetry, tellDetailHint, tellLegend } from './tell-workbench';
 import { analyze, defaultOptions, type Analysis, type CleanOptions, type Finding } from './engine';
 import { cleanDetailed, type CleanDetail } from './engine/clean';
 import { esc } from './escape';
@@ -23,6 +25,12 @@ let xrayFocus:XRayPill|null=null, xrayDetail='', sourceName='', sourceSize=0, no
 const RESCAN_DELAY=700;
 const XRAY_DETAIL_HINT='Hover or focus a badge to see its name and code point.';
 const app=document.querySelector<HTMLDivElement>('#app')!;
+const flagship = app.dataset?.workbench === 'flagship';
+const samples = flagship ? auditSamples : examples;
+let tellAudit: ReturnType<typeof auditAiTells> | null = null;
+let flagshipMarkdown = true;
+let artifactResult = false;
+const hasResult = () => !!result || (flagship && (artifactResult || lastClean !== null));
 const active=()=>analysis.findings.filter(f=>!f.ignored);
 // Invisible characters are counted in statistics only and never rendered as inline marks in the editor.
 const renderable=()=>analysis.findings.filter(f=>!f.ignored&&f.ruleId!=='CHAR01');
@@ -40,22 +48,31 @@ function group(k:Cat){ const list=active().filter(f=>f.category===k), open=openS
  const body=!list.length?'<p class="muted group-empty">No matches in this category</p>':list.slice(0,CARD_LIMIT).map(findingRow).join('')+(list.length>CARD_LIMIT?`<p class="muted group-more">Showing the first ${CARD_LIMIT} of ${list.length} matches. Previous and Next still step through every match.</p>`:'');
  return `<section class="group ${open?'open':''}" data-group="${k}"><button class="group-head" data-acc="${k}" aria-expanded="${open}"><span class="count ${k}">${list.length}</span><span class="gname">${categoryNames[k]}</span><span class="chev">▾</span></button><div class="group-body">${body}</div></section>`; }
 function findingsSection(){ const list=active(), has=!!original.trim(); if(!has)return '<p class="muted">Findings will appear here.</p>'; if(!list.length)return '<div class="zero">No issues found by current rules</div>'; return cats.map(group).join(''); }
-function diff(){ if(!result)return '<p class="muted">Select cleanup options to preview changes.</p>'; const same=result===original; return same?'<p class="muted">These options produce no changes.</p>':`<div class="diff"><del>${esc(original)}</del><ins>${esc(result)}</ins></div>`; }
-function tabBtn(id:Tab,label:string,enabled:boolean,count=0){return `<button data-tab="${id}" class="${activeTab===id?'active':''}" ${enabled?'':'disabled'}>${label}${id==='xray'&&count?` <small class="tab-count">${count}</small>`:''}</button>`}
+function diff(){ if(!hasResult())return '<p class="muted">Select cleanup options to preview changes.</p>'; const same=result===original; if(flagship)return sideBySide(original,result); return same?'<p class="muted">These options produce no changes.</p>':`<div class="diff"><del>${esc(original)}</del><ins>${esc(result)}</ins></div>`; }
+function tabBtn(id:Tab,label:string,enabled:boolean,count=0){return `<button data-tab="${id}" class="${activeTab===id?'active':''}" aria-pressed="${activeTab===id}" ${enabled?'':'disabled'}>${label}${id==='xray'&&count?` <small class="tab-count">${count}</small>`:''}</button>`}
 // X-Ray is built only while its tab is shown, so large texts cost nothing in the other views.
+function flagshipXray() {
+  return `${tellLegend}<div class="tell-text" id="xray-output" data-tell-text tabindex="0" role="region" aria-label="X-Ray highlights">${annotatedText(original,tellAudit?.matches ?? [])}</div>`;
+}
 function xrayPanel(){ const found=xrayCounts(analysis.findings), done=lastClean?xrayCounts(lastClean.processedFindings):null;
  const pill=(group:XRayPill,label:string)=>`<button type="button" class="xray-pill ${group}" data-xray="${group}" aria-pressed="${xrayFocus===group}">${group==='total'?'':`<i class="dot ${group}" aria-hidden="true"></i>`}<span>${label}</span><b>${group==='total'?(lastClean?lastClean.changes.length:'—'):found[group]}</b>${done&&group!=='total'?`<small>${done[group]} cleaned</small>`:''}</button>`;
  const view=!stale&&original?layoutXray(original,analysis.findings):null;
  return `<div class="xray-bar"><div class="xray-pills" role="group" aria-label="X-Ray categories">${pill('invisible','Invisible characters')}${pill('space','Unusual spaces')}${pill('typography','Typography &amp; dashes')}${pill('total','Total changes')}</div><p class="xray-explain" id="xray-explain">${esc(explain(xrayFocus,found,lastClean))}</p></div><div class="xray-output${xrayFocus&&xrayFocus!=='total'?' focus-'+xrayFocus:''}" id="xray-output" tabindex="0" role="region" aria-label="X-Ray view of your text">${view?xrayHtml(view)+(view.truncated?`<p class="xray-truncated">${esc(truncationNotice(view))}</p>`:''):`<p class="xray-stale">Text changed. Check again to refresh the X-Ray.</p>${esc(original)}`}</div><p class="xray-detail" id="xray-detail" aria-live="polite">${esc(xrayDetail||XRAY_DETAIL_HINT)}</p>`; }
-function examplesRow(){return `<div class="examples" role="group" aria-label="Try an example"><span class="examples-label">Try an example:</span>${examples.map(e=>`<button type="button" data-example="${e.id}" title="${esc(e.title)}">${esc(e.label)}</button>`).join('')}</div>`}
+function examplesRow(){return `<div class="examples" role="group" aria-label="Try an example"><span class="examples-label">Try an example:</span>${samples.map(e=>`<button type="button" data-example="${e.id}" title="${esc(e.title)}">${esc(e.label)}</button>`).join('')}</div>`}
 function fileZone(){ return `<section class="file-zone" aria-label="Local text files"><div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Load .txt or .md files from this device. Files are read in your browser and never uploaded."><input id="file-input" type="file" accept="${ACCEPT_ATTRIBUTE}" multiple hidden><svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="dz-text"><strong>Drop .txt or .md files here</strong> or <span class="dz-browse">browse this device</span><small>Files are read in your browser only and never uploaded. Up to ${FILE_LIMITS.maxFiles} files, ${FILE_LIMITS.maxBytes / 1024 / 1024} MB each.</small></span></div>${sourceName?`<p class="file-chip" role="status">Loaded <strong>${esc(sourceName)}</strong> · ${formatSize(sourceSize)} · read locally, never uploaded. Use Clear to remove it.</p>`:''}${notice?`<p class="file-note" role="status">${esc(notice)}</p>`:''}${batch.length?fileList():''}</section>`; }
 function fileRow(item:BatchItem){ const counts=item.counts?`${item.counts.invisible} invisible · ${item.counts.space} ${item.counts.space===1?'space':'spaces'} · ${item.counts.typography} typography`:'';
  const status=item.status==='reading'?'Reading…':item.status==='ready'?`${countWords(item.text)} ${countWords(item.text)===1?'word':'words'} · ready`:item.status==='cleaned'?`Cleaned · ${esc(item.note)}`:item.status==='skipped'?`Skipped · ${esc(item.note)}`:`Failed · ${esc(item.note)}`;
  return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><span class="file-counts">${counts}</span><span class="file-status">${status}</span><span class="file-actions">${item.text?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
 function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, done=batch.filter(i=>i.cleaned).length;
  return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${done?'':'disabled'}>Download merged</button><button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan). Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
+function flagshipToolbar(has: boolean) {
+  return `<div class="flagship-actions"><div><button id="clean-artifacts" class="primary" ${has?'':'disabled'}>Clean All Artifacts</button>
+    <button id="copy-prompt" ${has?'':'disabled'}>Copy Precision Humanize Prompt</button>
+    ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
+    </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div></div>`;
+}
 function render(){
- if(activeTab==='diff'&&!result)activeTab='edit';
+ if(activeTab==='diff'&&!result&&!flagship)activeTab='edit';
  const has=!!original.trim(), nActive=active().length, nRender=renderable().length;
  const formattedDensity=analysis.density===null?'Short text: counts only':`${analysis.density} per 1,000 visible characters`;
  const pageNote='Remove AI tells, make text sound natural. Check formatting and writing patterns locally.';
@@ -64,39 +81,68 @@ function render(){
  const legend=has&&nRender>0&&!stale&&showHighlights?`<div class="legend">${legendItems.map(([k,n])=>`<span class="legend-item"><i class="dot ${k}"></i>${n}</span>`).join('')}</div>`:'';
  const pills=xrayCounts(analysis.findings), nXray=has&&!stale?pills.invisible+pills.space+pills.typography:0;
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
- app.innerHTML=`<main><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p><p class="page-note">${pageNote}</p>
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">Score ${tellAudit.score}/100</a>`:''}</div>${flagship?'':`<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
-<div class="workspace"><section class="panes"><nav class="tabs">${tabBtn('edit','Input / Edit',true)}${tabBtn('xray','X-Ray',true,nXray)}${tabBtn('diff','Cleanup Diff',!!result)}</nav>
+<div class="workspace"><section class="panes"><nav class="tabs" aria-label="Workbench view">${tabBtn('edit',flagship?'Edit':'Input / Edit',true)}${tabBtn('xray',flagship?'X-Ray Highlight':'X-Ray',true,flagship?tellAudit?.matches.length:nXray)}${tabBtn('diff',flagship?'Side-by-Side Diff':'Cleanup Diff',flagship?has:!!result)}</nav>
 <div class="edit-hint">${examplesRow()}<div class="edit-tools"><button type="button" id="clear" ${has||batch.length?'':'disabled'}>Clear</button><span class="char-count">Characters ${analysis.visibleChars}</span></div></div>
 <div class="tab-body">
 <div class="tab-panel ${activeTab==='edit'?'active':''}" data-panel="edit"><div class="editor-stack"><div id="backdrop" class="editor-backdrop" aria-hidden="true"></div><textarea aria-label="Source text" id="editor" placeholder="Paste or type text to check locally…">${esc(original)}</textarea></div></div>
-<div class="tab-panel ${activeTab==='xray'?'active':''}" data-panel="xray">${!has?'<p class="panel-hint muted">Paste text, load a .txt or .md file below, or pick an example above to see the X-Ray view.</p>':activeTab==='xray'?xrayPanel():''}</div>
-<div class="tab-panel ${activeTab==='diff'?'active':''}" data-panel="diff"><div class="pane-head"><h2>Result · Changes</h2><div><button data-view="result" class="${preview?'':'active'}">Result</button><button data-view="diff" class="${preview?'active':''}">Diff</button></div></div><div class="result-body ${preview?'diff-view':''}">${preview?diff():result?'<pre>'+esc(result)+'</pre>':'<p class="muted">Your result appears here. Your source stays unchanged.</p>'}</div></div>
-</div><div class="clean-action"><button id="clean" class="primary" ${has?'':'disabled'}>${esc(landing.toolCopy.cleanLabel)}</button><p class="trust-line">${esc(landing.toolCopy.trustLine)}</p></div></section>
+<div class="tab-panel ${activeTab==='xray'?'active':''}" data-panel="xray">${!has?'<p class="panel-hint muted">Paste text, load a .txt or .md file below, or pick an example above to see the X-Ray view.</p>':activeTab==='xray'?(flagship&&!stale?flagshipXray():xrayPanel()):''}</div>
+<div class="tab-panel ${activeTab==='diff'?'active':''}" data-panel="diff"><div class="pane-head"><h2>Result · Changes</h2><div><button data-view="result" class="${preview?'':'active'}">Result</button><button data-view="diff" class="${preview?'active':''}">Diff</button></div></div><div class="result-body ${preview?'diff-view':''}">${preview?diff():hasResult()?'<pre>'+esc(result)+'</pre>':'<p class="muted">Your result appears here. Your source stays unchanged.</p>'}</div></div>
+</div>${flagship ? flagshipToolbar(has) : `<div class="clean-action"><button id="clean" class="primary" ${has?'':'disabled'}>${esc(landing.toolCopy.cleanLabel)}</button><p class="trust-line">${esc(landing.toolCopy.trustLine)}</p></div>`}${flagship&&has&&activeTab==='xray'&&!stale?`<div class="tell-detail" data-tell-detail aria-live="polite">${tellDetailHint}</div>`:''}</section>
+${flagship ? telemetry(stale?null:tellAudit,'tell-telemetry') : ''}
 ${fileZone()}
 <aside class="controls"><div class="drawer-head"><span>Check and clean</span><button data-drawer="close">Collapse</button></div><div class="controls-inner">
 <section class="stats-block">${legend}<div class="pane-head"><h2>Source · Check</h2><label><input id="hide" type="checkbox" ${showHighlights?'':'checked'}/> Hide highlights</label></div>${has?`<div class="stats"><div><strong>${formattedDensity}</strong><small>Pattern density</small></div><div><strong>${analysis.formatHits}</strong><small>Format matches</small></div><div><strong>${analysis.reviewCount}</strong><small>For review</small></div></div><p class="disclaimer">Counts do not represent AI generation probability. Invisible characters: ${analysis.invisibleCount} matches${analysis.scaffoldChains>0?`<br/>Found ${analysis.scaffoldChains} ordered scaffold chain(s) (may overlap findings above); excluded from pattern density. Structural reference only, not an authorship judgment.`:''}</p>`:'<p class="empty-stats">Paste text to see pattern density and findings. Try an example above to explore a sample.</p>'}</section>
 <section class="findings"><div class="findings-head"><h2>Findings <small>${nActive} items</small></h2><div class="nav-btns"><button data-nav="prev" ${nActive?'':'disabled'}>Previous</button><button data-nav="next" ${nActive?'':'disabled'}>Next</button></div></div>${findingsSection()}</section>
-<section class="cleanup"><button class="cleanup-head" data-cleanup="toggle" aria-expanded="${cleanupOpen}"><span>Cleanup options · Selected ${nSelected}/6 · Output: ${opts.plainText?'Plain text':'Keep Markdown'} · Preview changes, keep source</span><span class="cleanup-toggle">${cleanupOpen?'Collapse':'Expand'}</span></button>${cleanupOpen?`<div class="cleanup-body"><p class="cleanup-note">You control the changes; ignored findings stay untouched.</p><div class="opt-grid">${sixOptions.map(([k,n])=>`<label><input type="checkbox" data-option="${k}" ${opts[k]?'checked':''}/> ${n}</label>`).join('')}</div><div class="mode"><button data-mode="plain" class="${opts.plainText?'active':''}">Plain text</button><button data-mode="markdown" class="${!opts.plainText?'active':''}">Keep Markdown</button></div></div>`:''}<div class="secondary"><button id="high" class="quiet" ${has?'':'disabled'}>Clean high-confidence only</button>${result?`<button id="copy" class="quiet">Copy result</button><button id="download" class="quiet" title="${esc(resultName(sourceName,!opts.plainText))}">Download</button><button id="restore" class="quiet">Restore source</button>`:''}</div><p class="clean-stats">${lastClean?`Cleaned ${lastClean.processed} items · ${lastClean.remaining} findings remain (including unselected items and review suggestions)`:''}</p></section>
+<section class="cleanup"><button class="cleanup-head" data-cleanup="toggle" aria-expanded="${cleanupOpen}"><span>Cleanup options · Selected ${nSelected}/6 · Output: ${opts.plainText?'Plain text':'Keep Markdown'} · Preview changes, keep source</span><span class="cleanup-toggle">${cleanupOpen?'Collapse':'Expand'}</span></button>${cleanupOpen?`<div class="cleanup-body"><p class="cleanup-note">You control the changes; ignored findings stay untouched.</p><div class="opt-grid">${sixOptions.map(([k,n])=>`<label><input type="checkbox" data-option="${k}" ${opts[k]?'checked':''}/> ${n}</label>`).join('')}</div><div class="mode"><button data-mode="plain" class="${opts.plainText?'active':''}">Plain text</button><button data-mode="markdown" class="${!opts.plainText?'active':''}">Keep Markdown</button></div></div>`:''}<div class="secondary">${flagship?`<button id="clean" ${has?'':'disabled'}>Apply cleanup options</button>`:''}<button id="high" class="quiet" ${has?'':'disabled'}>Clean high-confidence only</button>${result?`<button id="copy" class="quiet">Copy result</button><button id="download" class="quiet" title="${esc(resultName(sourceName,!opts.plainText))}">Download</button><button id="restore" class="quiet">Restore source</button>`:''}</div><p class="clean-stats">${lastClean?`Cleaned ${lastClean.processed} items · ${lastClean.remaining} findings remain (including unselected items and review suggestions)`:''}</p></section>
 </div></aside></div>
 <div class="drawer-scrim" data-drawer="close"></div>
 <nav class="mobile-bar"><span>Matches <b>${nActive}</b></span><button data-drawer="toggle">Review findings</button></nav></main>`;
  if(activeTab==='edit')renderBackdrop();
  const output=document.querySelector<HTMLElement>('#xray-output'); if(output)output.scrollTop=xrayScroll;
  bind();
+if (flagship && activeTab === 'xray' && tellAudit && !stale) bindTellDetails(app, tellAudit.matches, replaceTell);
 if(refocus){const ed=document.querySelector<HTMLTextAreaElement>('#editor'); ed?.focus(); ed?.setSelectionRange(selStart,selEnd); if(ed)ed.scrollTop=scrollTop; syncScroll();}
 }
-function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);stale=false;render(); }
+function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditAiTells(original):null;stale=false;render(); }
 function scheduleRescan(){ if(rescanTimer!==undefined)clearTimeout(rescanTimer); rescanTimer=setTimeout(()=>{rescanTimer=undefined;scan();},RESCAN_DELAY); }
 let quotaMessage='';
-function doClean(high=false){const quota=consumeUse(original,deviceStore());quotaMessage=quota.message;if(!quota.ok){render();return;}const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}lastClean=cleanDetailed(original,copy,new Set(analysis.findings.filter(f=>f.ignored).map(f=>f.id)));result=lastClean.text;preview=true;activeTab='diff';render();}
+function doClean(high=false){const quota=consumeUse(original,deviceStore());quotaMessage=quota.message;if(!quota.ok){render();return;}artifactResult=false;const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}lastClean=cleanDetailed(original,copy,new Set(analysis.findings.filter(f=>f.ignored).map(f=>f.id)));result=lastClean.text;preview=true;activeTab='diff';render();}
+function cleanArtifacts() {
+  const quota = consumeUse(original, deviceStore());
+  quotaMessage = quota.message;
+  if (!quota.ok) { scan(); return; }
+  lastClean = null;
+  const dashes = fixEmDashes(cleanInvisibleChars(original, true).text).text.replaceAll('…', '...');
+  result = flagshipMarkdown ? stripAiMarkdown(dashes).text : dashes;
+  artifactResult = true;
+  preview = true;
+  activeTab = 'diff';
+  scan();
+  app.querySelector<HTMLButtonElement>('[data-tab="diff"]')?.focus({ preventScroll: true });
+}
+function replaceTell(tell: Tell) {
+  if (tell.replacement === undefined || stale || original.slice(tell.start, tell.end) !== tell.text) return;
+  original = original.slice(0, tell.start) + tell.replacement + original.slice(tell.end);
+  ignored.clear();
+  result = '';
+  artifactResult = false;
+  lastClean = null;
+  scan();
+  const nearby = [...app.querySelectorAll<HTMLButtonElement>('[data-tell]')].find(button =>
+    button.dataset.tell?.split(',').some(id => (tellAudit?.matches[Number(id)].start ?? -1) >= tell.start));
+  (nearby ?? app.querySelector<HTMLButtonElement>('[data-tab="xray"]'))?.focus({ preventScroll: true });
+}
 // Puts text into the editor and opens it in X-Ray; the file name only decides the download name.
-function loadText(text:string,name=''){ original=text; sourceName=name; ignored.clear(); result=''; lastClean=null; preview=false; xrayFocus=null; activeTab='xray'; scan(); revealXray(); }
+function loadText(text:string,name=''){ artifactResult=false; original=text; sourceName=name; ignored.clear(); result=''; lastClean=null; preview=false; xrayFocus=null; activeTab='xray'; scan(); if(flagship){const output=app.querySelector<HTMLElement>('#xray-output');if(output)output.scrollTop=0;}else revealXray(); }
 // On a phone the pills and explanation fill the first screen, so after an explicit load the annotated text is
 // brought into view. Nothing scrolls on wider screens or unless the visitor asked for the load.
 function revealXray(){ if(typeof window==='undefined'||typeof window.matchMedia!=='function'||!window.matchMedia('(max-width: 767px)').matches)return; const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'; document.querySelector<HTMLElement>('.panes')?.scrollIntoView?.({block:'start',behavior}); }
-function clearAll(){ original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; scan(); }
-function useExample(id:string){ const example=examples.find(e=>e.id===id); if(!example)return; sourceName=''; sourceSize=0; loadText(example.text); }
+function clearAll(){ artifactResult=false; original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; scan(); }
+function useExample(id:string){ const example=samples.find(e=>e.id===id); if(!example)return; sourceName=''; sourceSize=0; loadText(example.text);
+  if (flagship) app.querySelector<HTMLButtonElement>(`[data-example="${id}"]`)?.focus({ preventScroll: true });
+}
 const itemOf=(id:string)=>batch.find(item=>item.id===id);
 async function acceptFiles(files:FileLike[]){
  const {accepted,rejected}=validateFiles(files), notes=rejected.map(r=>rejectionNote(r.reason,r.file.name));
@@ -121,7 +167,7 @@ function cleanFile(item:BatchItem): 'cleaned'|'skipped'|'exhausted'{ const skip=
  const quota=consumeUse(item.text,deviceStore()); quotaMessage=quota.message; if(!quota.ok){ item.status='skipped'; item.note=quota.message; return 'exhausted'; }
  item.cleaned=cleanDetailed(item.text,{...opts},new Set()); item.status='cleaned'; item.note=`${item.cleaned.processed} ${item.cleaned.processed===1?'change':'changes'}`; return 'cleaned'; }
 function cleanAllFiles(){ let exhausted=false; for(const item of batch){ if(exhausted||item.status!=='ready')continue; if(cleanFile(item)==='exhausted')exhausted=true; } render(); }
-function showTab(tab:Tab){ if(tab==='diff'&&!result)return; if(tab==='xray'){ if(activeTab!==tab){activeTab=tab;render();} return; } activeTab=tab; document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',(b as HTMLElement).dataset.tab===tab)); document.querySelectorAll('[data-panel]').forEach(p=>p.classList.toggle('active',(p as HTMLElement).dataset.panel===tab)); if(tab==='edit')renderBackdrop(); }
+function showTab(tab:Tab){ if(tab==='diff'&&!result&&!flagship)return; if(tab==='xray'){ if(activeTab!==tab){activeTab=tab;render();if(flagship)app.querySelector<HTMLButtonElement>('[data-tab="xray"]')?.focus({preventScroll:true});} return; } activeTab=tab; document.querySelectorAll('[data-tab]').forEach(b=>{const selected=(b as HTMLElement).dataset.tab===tab;b.classList.toggle('active',selected);b.setAttribute?.('aria-pressed',String(selected));}); document.querySelectorAll('[data-panel]').forEach(p=>p.classList.toggle('active',(p as HTMLElement).dataset.panel===tab)); if(tab==='edit')renderBackdrop(); }
 function locateFinding(f:Finding){ document.body.classList.remove('drawer-open'); showTab('edit'); const ed=document.querySelector<HTMLTextAreaElement>('#editor'); ed?.focus(); ed?.setSelectionRange(f.start,f.end); syncScroll(); }
 function navFinding(dir:'prev'|'next'){ const list=sortedActive(); if(!list.length)return; if(navIndex===null||navIndex>=list.length)navIndex=dir==='next'?0:list.length-1; else navIndex=(navIndex+(dir==='next'?1:-1)+list.length)%list.length; locateFinding(list[navIndex]); }
 function setHot(id:string|null){ document.querySelectorAll('mark[data-finding],.xray-badge[data-finding]').forEach(m=>m.classList.toggle('hl-hot',(m as HTMLElement).dataset.finding===id)); document.querySelectorAll('.finding[data-find]').forEach(r=>r.classList.toggle('hl-hot',(r as HTMLElement).dataset.find===id)); document.querySelector('.workspace')?.classList.toggle('hl-dim',!!id); }
@@ -138,7 +184,7 @@ function onClickDelegated(e:Event){ const el=(e.target as HTMLElement).closest<H
  else if(el.dataset.nav)navFinding(el.dataset.nav as 'prev'|'next');
  else if(el.dataset.cleanup){cleanupOpen=!cleanupOpen;render();}
  else if(el.dataset.mode){opts.plainText=el.dataset.mode==='plain';render();}
- else if(el.dataset.view){preview=el.dataset.view==='diff';render();}
+ else if(el.dataset.view){preview=el.dataset.view==='diff';render();if(flagship)app.querySelector<HTMLButtonElement>(`[data-view="${el.dataset.view}"]`)?.focus({preventScroll:true});}
  else if(el.dataset.drawer)toggleDrawer(el.dataset.drawer);
  else if(el.dataset.xray)togglePill(el);
  else if(el.dataset.example)useExample(el.dataset.example);
@@ -155,14 +201,37 @@ let pointerX=-1, pointerY=-1;
 function onHover(e:MouseEvent){ if(e.clientX===pointerX&&e.clientY===pointerY)return; const t=e.target as HTMLElement; const m=t.closest<HTMLElement>('mark[data-finding],.xray-badge[data-finding]'); const row=t.closest<HTMLElement>('.finding[data-find]'); setHot(m?.dataset.finding||row?.dataset.find||null); showDetail(t.closest<HTMLElement>('[data-xray-detail]')); }
 function onHoverOut(e:MouseEvent){ if(e.clientX===pointerX&&e.clientY===pointerY)return; const rel=e.relatedTarget as HTMLElement|null; if(rel&&typeof rel.closest==='function'&&(rel.closest('mark[data-finding],.xray-badge[data-finding]')||rel.closest('.finding[data-find]')))return; setHot(null); }
 function onFocusIn(e:FocusEvent){ const t=e.target as HTMLElement|null; showDetail(t&&typeof t.closest==='function'?t.closest<HTMLElement>('[data-xray-detail]'):null); }
-function onEditorInput(){ const editor=document.querySelector<HTMLTextAreaElement>('#editor'); if(!editor)return; original=editor.value; if(composing)return; if(result){stale=true;render();return;} if(analysis.findings.length){stale=true;scheduleRescan();render();} else scan(); }
+function onEditorInput(){ const editor=document.querySelector<HTMLTextAreaElement>('#editor'); if(!editor)return; original=editor.value; if(composing)return; if(flagship&&hasResult()){result='';lastClean=null;artifactResult=false;} if(result){stale=true;render();return;} if(analysis.findings.length){stale=true;scheduleRescan();render();} else scan(); }
 // Backdrop marks receive no mouse events under the textarea, so the caret position
 // drives the editor↔detail linkage: click/select locate the active finding at selectionStart.
 function onCursor(){ const ed=document.querySelector<HTMLTextAreaElement>('#editor'); if(!ed||typeof ed.selectionStart!=='number')return; const hit=sortedActive().find(f=>f.start<=ed.selectionStart&&ed.selectionStart<f.end); if(!hit){setHot(null);return;} setHot(hit.id); navIndex=sortedActive().findIndex(x=>x.id===hit.id); document.querySelector(`.finding[data-find="${hit.id}"]`)?.scrollIntoView({block:'nearest'}); }
 const hasFiles=(e:DragEvent)=>Array.from(e.dataTransfer?.types||[]).includes('Files');
-function bind(){const editor=document.querySelector<HTMLTextAreaElement>('#editor'); editor?.addEventListener('input',onEditorInput); editor?.addEventListener('scroll',syncScroll); editor?.addEventListener('click',onCursor); editor?.addEventListener('select',onCursor); editor?.addEventListener('compositionstart',()=>{composing=true;if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;}}); editor?.addEventListener('compositionend',()=>{composing=false;onEditorInput()});
+function bindFlagship() {
+  const status = app.querySelector<HTMLElement>('[data-copy-status]');
+  app.querySelector('#clean-artifacts')?.addEventListener('click', cleanArtifacts);
+  app.querySelector('#copy-prompt')?.addEventListener('click', () => {
+    if (status) status.textContent = 'Preparing prompt…';
+    const { prompt } = generateHumanizePrompt(original);
+    void copyText(prompt, status, 'Humanize prompt copied.');
+  });
+  app.querySelector('#copy-clean')?.addEventListener('click', () => void copyText(result, status, 'Clean text copied.'));
+  app.querySelectorAll<HTMLButtonElement>('[data-download-as]').forEach(button => {
+    button.addEventListener('click', () => downloadText(resultName(sourceName, button.dataset.downloadAs === 'md'), result));
+  });
+  app.querySelector<HTMLInputElement>('#flagship-markdown')?.addEventListener('change', event => {
+    flagshipMarkdown = (event.currentTarget as HTMLInputElement).checked;
+    if (artifactResult) {
+      result = '';
+      artifactResult = false;
+      activeTab = 'edit';
+      render();
+      app.querySelector<HTMLInputElement>('#flagship-markdown')?.focus({ preventScroll: true });
+    }
+  });
+}
+function bind(){if(flagship)bindFlagship();const editor=document.querySelector<HTMLTextAreaElement>('#editor'); editor?.addEventListener('input',onEditorInput); editor?.addEventListener('scroll',syncScroll); editor?.addEventListener('click',onCursor); editor?.addEventListener('select',onCursor); editor?.addEventListener('compositionstart',()=>{composing=true;if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;}}); editor?.addEventListener('compositionend',()=>{composing=false;onEditorInput()});
 document.querySelector('#clear')?.addEventListener('click',clearAll);document.querySelector('#rescan')?.addEventListener('click',()=>scan());document.querySelector('#hide')?.addEventListener('change',e=>{showHighlights=!(e.target as HTMLInputElement).checked;render()});
-document.querySelectorAll<HTMLInputElement>('[data-option]').forEach(i=>i.onchange=()=>{opts[i.dataset.option as keyof CleanOptions]=i.checked;render()});document.querySelector('#clean')?.addEventListener('click',()=>doClean());document.querySelector('#mobile-clean')?.addEventListener('click',()=>doClean());document.querySelector('#high')?.addEventListener('click',()=>doClean(true));document.querySelector('#copy')?.addEventListener('click',()=>{navigator.clipboard?.writeText(result);const btn=document.querySelector<HTMLButtonElement>('#copy');if(btn){btn.textContent='Copied ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy result';},1600);}});document.querySelector('#download')?.addEventListener('click',()=>{if(result)downloadText(resultName(sourceName,!opts.plainText),result);});document.querySelector('#restore')?.addEventListener('click',()=>{result='';lastClean=null;preview=false;activeTab='edit';render()});
+document.querySelectorAll<HTMLInputElement>('[data-option]').forEach(i=>i.onchange=()=>{opts[i.dataset.option as keyof CleanOptions]=i.checked;render()});document.querySelector('#clean')?.addEventListener('click',()=>doClean());document.querySelector('#mobile-clean')?.addEventListener('click',()=>doClean());document.querySelector('#high')?.addEventListener('click',()=>doClean(true));document.querySelector('#copy')?.addEventListener('click',()=>{navigator.clipboard?.writeText(result);const btn=document.querySelector<HTMLButtonElement>('#copy');if(btn){btn.textContent='Copied ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy result';},1600);}});document.querySelector('#download')?.addEventListener('click',()=>{if(result)downloadText(resultName(sourceName,!opts.plainText),result);});document.querySelector('#restore')?.addEventListener('click',()=>{artifactResult=false;result='';lastClean=null;preview=false;activeTab='edit';render()});
 const input=document.querySelector<HTMLInputElement>('#file-input'), zone=document.querySelector<HTMLElement>('#dropzone'), pick=()=>input?.click?.();
 zone?.addEventListener('click',pick);zone?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();} });
 input?.addEventListener('change',()=>{ const files=input.files?Array.from(input.files):[]; input.value=''; if(files.length)void acceptFiles(files); });

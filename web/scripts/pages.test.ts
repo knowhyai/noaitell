@@ -50,7 +50,7 @@ it('ships social cards, contact details, real static tool content and matching F
     if(f.answerHtml) expect(f.answerHtml.replace(/<[^>]+>/g,'')).toBe(f.answer);}
   }
  }
- expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(17);
+ expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(19);
 });
 it('offers live Free access and a valid Pro email notification form', () => {
  const html=readFileSync(resolve(root,'dist/pricing/index.html'),'utf8');

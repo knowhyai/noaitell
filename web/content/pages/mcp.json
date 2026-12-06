@@ -1,0 +1,17 @@
+{
+  "slug": "mcp",
+  "title": "Remote MCP Server & Tool Inspector | NoAITell",
+  "h1": "NoAITell MCP",
+  "description": "Audit writing cues and clean copy artifacts from Claude Code, Codex, Cursor, Windsurf, or VS Code using five deterministic text tools.",
+  "body": "<h2>Use the tools in your editor</h2><p>Connect the Streamable HTTP endpoint and call the tool that matches the edit. The audit reports span and line offsets, while the cleanup tools return revised text and change details. The server also exposes the <code>audit-and-humanize</code> and <code>strip-ai-artifacts</code> prompt templates.</p><h2>Inspect first, then clean</h2><p>Use the local inspector with your own draft. To check the deployed connection, run the endpoint test, which uses a built-in writing sample. Remote text processing is deterministic and has no model inference step.</p>",
+  "faqs": [
+    {
+      "question": "Which transport does the endpoint use?",
+      "answer": "The public endpoint uses stateless Streamable HTTP and returns JSON-RPC results as JSON. Connect using the HTTP transport in your client."
+    },
+    {
+      "question": "What text leaves my device?",
+      "answer": "Browser-local runs keep your draft on this device. The endpoint test sends a predefined sample, while an MCP client sends the tool arguments it supplies."
+    }
+  ]
+}

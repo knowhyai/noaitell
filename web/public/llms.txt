@@ -11,13 +11,15 @@ NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI form
 - **Review-only cues**: Formulaic English and Chinese writing patterns, scaffold openers, and citation markers are highlighted for manual review and never silently rewritten.
 - **X-Ray view**: A read-only rendering of the text where each invisible character appears as a labeled badge with its Unicode code point (for example `[ZWSP] U+200B`), and unusual spaces and punctuation as soft highlights. It shows only what the current rules found; a preview of very large text is truncated while the counts still cover everything.
 - **Local file cleaning**: Drop or choose up to 20 `.txt` or `.md` files of 2 MB or less. Files are read in the browser only and never uploaded. Inspecting a file is free; cleaning one uses the same daily allowance as pasted text. Cleaned files download with a `-cleaned` suffix, one by one or merged.
-- **One-click examples**: Three real samples (hidden spaces and dashes, a zero-width stress test, mixed typography) load with the X-Ray view open.
+- **One-click examples**: A ChatGPT blog draft, a Claude LinkedIn draft, and a Chinese newsletter or report open in X-Ray.
 - **Honest scope**: Counts represent rule matches, not AI authorship probability. NoAITell does not verify authorship or remove statistical watermarks (such as OpenAI textGrain, Claude text watermarking, SynthID Text, or Grok API watermarking).
-- **Chrome extension & CLI skill**: The open-source repository (`knowhyai/noaitell`) also includes a local Chrome extension popup and local CLI skill reusing the same detection/cleaning engine.
+- **Chrome extension & CLI skill**: The open-source repository also includes a local Chrome extension popup and local CLI skill reusing the same detection/cleaning engine.
 
 ## Key Pages
 
 - [AI Text Cleaner (Homepage)](https://noaitell.com/): Interactive local cleaner and writing-pattern inspector.
+- [Markdown Cleaner](https://noaitell.com/markdown-cleaner/): Convert chat Markdown to plain text locally.
+- [Remote HTTP MCP](https://noaitell.com/mcp/): Client setup and five-tool inspector. The Streamable HTTP endpoint is `/api/mcp` and the registry manifest is `/server.json`. Remote requests process only the supplied tool arguments.
 - [AI Tell Checker](https://noaitell.com/ai-tell-checker/): Review formulaic writing patterns and formatting locally.
 - [Invisible Character Remover](https://noaitell.com/invisible-character-remover/): Inspect and remove zero-width spaces and copy artifacts.
 - [Remove Em Dashes](https://noaitell.com/remove-em-dashes/): Review em-dash density and normalize English punctuation.
