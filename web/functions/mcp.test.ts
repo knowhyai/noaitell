@@ -19,7 +19,7 @@ it.each(MCP_VERSIONS)('negotiates %s and serves ready and tool calls', async pro
   expect(initialized.headers.get('cache-control')).toBe('no-store');
   expect(initialized.headers.has('mcp-session-id')).toBe(false);
   expect(await initialized.json()).toMatchObject({
-    jsonrpc: '2.0', id: 1, result: { protocolVersion: protocol, capabilities: { tools: {}, prompts: {} }, serverInfo: { name: 'com.noaitell/noaitell' } },
+    jsonrpc: '2.0', id: 1, result: { protocolVersion: protocol, capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: 'com.noaitell/noaitell', version: '2.0.0' } },
   });
   const version = { 'MCP-Protocol-Version': protocol };
   const notification = await post({ jsonrpc: '2.0', method: 'notifications/initialized' }, version);
@@ -32,15 +32,19 @@ it.each(MCP_VERSIONS)('negotiates %s and serves ready and tool calls', async pro
   expect(Object.hasOwn(body.result, 'structuredContent')).toBe(protocol >= '2025-06-18');
 });
 
-it('lists exactly five read-only tools with one required text argument and a validated optional setting', async () => {
+it('lists nine read-only tools and preserves the five original tool schemas', async () => {
   const response = await post(request('tools/list'), recent);
   const { result } = await response.json();
   expect(result.tools.map((tool: { name: string }) => tool.name)).toEqual([
     'audit_ai_tells', 'clean_invisible_chars', 'fix_em_dashes', 'strip_ai_markdown', 'generate_humanize_prompt',
+    'rewrite_ai_tells', 'check_style_guide', 'analyze_readability_cadence', 'batch_audit_documents',
   ]);
   for (const tool of result.tools) {
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-    expect(tool.inputSchema).toMatchObject({ type: 'object', required: ['text'], additionalProperties: false });
+    expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
+  }
+  for (const tool of result.tools.slice(0, 5)) {
+    expect(tool.inputSchema.required).toEqual(['text']);
     expect(Object.keys(tool.inputSchema.properties)).toHaveLength(2);
   }
 });
@@ -51,6 +55,10 @@ it.each([
   { name: 'fix_em_dashes', args: { text: 'The draft — incomplete — needs work.', replacement: 'parens' }, output: { text: 'The draft (incomplete) needs work.', changes: { dashes: 2 } } },
   { name: 'strip_ai_markdown', args: { text: '### Note\n\n**Read this** [1].', keepParagraphs: false }, output: { text: 'Note Read this.', changed: true } },
   { name: 'generate_humanize_prompt', args: { text: 'Here’s the catch.', tone: 'casual' }, output: { prompt: expect.stringContaining('casual tone'), matchCount: 2 } },
+  { name: 'rewrite_ai_tells', args: { text: 'In today’s fast-paced world, leverage synergy\u200B.', customRules: [{ find: 'synergy', replace: 'teamwork' }] }, output: { cleanedText: 'Use teamwork.', afterScore: 0, removedInvisibleCount: 1 } },
+  { name: 'check_style_guide', args: { text: '✅\nSynergy', rules: [{ find: 'synergy', replace: 'teamwork' }] }, output: { fixedText: '✅\nteamwork', matches: [{ line: 2, start: 2, end: 9, byteOffset: 4 }] } },
+  { name: 'analyze_readability_cadence', args: { text: 'It runs each day. It posts each day. It works each day.' }, output: { uniform: true, burstiness: 0, repetitiveOpeners: [{ opener: 'it', count: 3 }] } },
+  { name: 'batch_audit_documents', args: { documents: [{ name: 'Note', text: 'Synergy.' }, { name: 'Draft', text: 'Synergy\u200B and leverage.' }] }, output: { documents: [{ name: 'Draft' }, { name: 'Note' }], topClichés: [{ phrase: 'synergy', count: 2, documents: 2 }], totalInvisibleChars: 1 } },
 ])('runs $name via JSON-RPC and returns matching text and structured content', async ({ name, args, output }) => {
   const response = await post(request('tools/call', { name, arguments: args }), recent);
   expect(response.status).toBe(200);
@@ -59,10 +67,10 @@ it.each([
   expect(JSON.parse(result.content[0].text)).toEqual(result.structuredContent);
 });
 
-it('lists both prompts and returns user messages with the requested source', async () => {
+it('lists five prompts and returns user messages with the requested source', async () => {
   const response = await post(request('prompts/list'), recent);
   const { result } = await response.json();
-  expect(result.prompts.map((prompt: { name: string }) => prompt.name)).toEqual(['audit-and-humanize', 'strip-ai-artifacts']);
+  expect(result.prompts.map((prompt: { name: string }) => prompt.name)).toEqual(['audit-and-humanize', 'strip-ai-artifacts', 'clean-chinese-article', 'polish-executive-email', 'enforce-style-guide']);
   for (const prompt of result.prompts) {
     const response = await post(request('prompts/get', { name: prompt.name, arguments: { text: 'delve — hi' } }), recent);
     expect(await response.json()).toMatchObject({ result: { messages: [{ role: 'user', content: { type: 'text', text: expect.stringContaining('delve — hi') } }] } });
@@ -105,4 +113,35 @@ it('supports legacy batches and rejects batching after removal from the protocol
   const batch = [{ jsonrpc: '2.0', method: 'notifications/initialized' }, request('ping')];
   expect(await (await post(batch)).json()).toEqual([{ jsonrpc: '2.0', id: 1, result: {} }]);
   expect((await post(batch, recent)).status).toBe(400);
+});
+
+it('lists and reads the four native resources with matching content metadata', async () => {
+  const { result: { resources } } = await (await post(request('resources/list'), recent)).json();
+  expect(resources.map(({ uri }: { uri: string }) => uri)).toEqual([
+    'noaitell://lexicon/en', 'noaitell://lexicon/zh', 'noaitell://presets/style-guides', 'noaitell://rules/scoring',
+  ]);
+  for (const { uri, mimeType } of resources) {
+    const { result: { contents } } = await (await post(request('resources/read', { uri }), recent)).json();
+    expect(contents).toEqual([{ uri, mimeType, text: expect.any(String) }]);
+    if (mimeType === 'application/json') expect(JSON.parse(contents[0].text).length).toBeGreaterThan(0);
+    else expect(contents[0].text).toContain('# AI Tell Score');
+  }
+  expect(await (await post(request('resources/templates/list'), recent)).json()).toMatchObject({ result: { resourceTemplates: [] } });
+  expect(await (await post(request('resources/read', { uri: 'noaitell://unknown' }), recent)).json()).toMatchObject({ error: { code: -32002 } });
+});
+
+it('validates nested rules, document batches and optional tool settings', async () => {
+  const cases = [
+    ['rewrite_ai_tells', { text: 'hi', locale: false }],
+    ['rewrite_ai_tells', { text: 'hi', customRules: [{ find: 'hi' }] }],
+    ['check_style_guide', { text: 'hi', rules: [{ find: '   ' }] }],
+    ['check_style_guide', { text: 'hi', rules: [{ find: 'hi', other: 'extra' }] }],
+    ['batch_audit_documents', { documents: [{ text: 'missing name' }] }],
+    ['batch_audit_documents', { documents: Array(11).fill({ name: 'x', text: 'hi' }) }],
+    ['batch_audit_documents', { documents: [{ name: 'draft', text: 'x'.repeat(24_001) }] }],
+  ];
+  for (const [name, arguments_] of cases) {
+    const response = await post(request('tools/call', { name, arguments: arguments_ }), recent);
+    expect(await response.json()).toMatchObject({ result: { isError: true } });
+  }
 });

@@ -13,11 +13,11 @@ export interface Rejection { file: FileLike; reason: RejectionReason; }
 
 const extension = (name: string): string => { const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot).toLowerCase() : ''; };
 
-export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS): { accepted: FileLike[]; rejected: Rejection[] } {
+export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS, allowDocx = false): { accepted: FileLike[]; rejected: Rejection[] } {
   const accepted: FileLike[] = [], rejected: Rejection[] = [];
   for (const file of files) {
     const reason: RejectionReason | null =
-      !ACCEPTED_EXTENSIONS.includes(extension(file.name)) ? 'unsupported'
+      !(ACCEPTED_EXTENSIONS.includes(extension(file.name)) || (allowDocx && extension(file.name) === '.docx')) ? 'unsupported'
       : file.size > limits.maxBytes ? 'too-large'
       : file.size === 0 ? 'empty'
       : accepted.length >= limits.maxFiles ? 'too-many'
@@ -27,9 +27,9 @@ export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS):
   return { accepted, rejected };
 }
 
-export function rejectionNote(reason: RejectionReason, name: string, limits = FILE_LIMITS): string {
+export function rejectionNote(reason: RejectionReason, name: string, limits = FILE_LIMITS, allowDocx = false): string {
   switch (reason) {
-    case 'unsupported': return `${name} was skipped: only .txt and .md files are supported.`;
+    case 'unsupported': return `${name} was skipped: only ${allowDocx ? '.docx, .md and .txt' : '.txt and .md'} files are supported.`;
     case 'too-large': return `${name} was skipped: files must be ${limits.maxBytes / 1024 / 1024} MB or smaller.`;
     case 'too-many': return `${name} was skipped: at most ${limits.maxFiles} files at a time.`;
     case 'empty': return `${name} was skipped: the file is empty.`;
@@ -60,10 +60,11 @@ export const readFailure = (error: unknown): string =>
   error instanceof FileTextError ? (error.reason === 'empty' ? 'Empty file' : 'Not a text file') : 'Could not be read';
 
 /** draft.md → draft-cleaned.md, README → README-cleaned.txt. Path separators and control characters never reach the download name. */
-export function cleanedName(name: string): string {
+export function cleanedName(name: string, allowDocx = false): string {
   const base = name.split(/[\\/]/).pop() || '';
   const dot = base.lastIndexOf('.');
-  const kept = ACCEPTED_EXTENSIONS.includes(dot < 0 ? '' : base.slice(dot).toLowerCase()) ? base.slice(dot).toLowerCase() : '.txt';
+  const ext = dot < 0 ? '' : base.slice(dot).toLowerCase();
+  const kept = ACCEPTED_EXTENSIONS.includes(ext) || (allowDocx && ext === '.docx') ? ext : '.txt';
   const stem = (dot > 0 ? base.slice(0, dot) : dot === 0 ? '' : base).replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+/, '');
   const clipped = [...stem].slice(0, 80).join('').replace(/[. ]+$/, '');
   return `${clipped || 'file'}-cleaned${kept}`;
@@ -114,11 +115,21 @@ export function batchReport(items: readonly BatchSummary[]): string {
   return `NoAITell batch report\n${items.length} ${items.length === 1 ? 'file' : 'files'} · processed locally in your browser, nothing was uploaded\n\n${sections.join('\n\n')}\n\nSummary: ${cleaned} of ${items.length} ${items.length === 1 ? 'file' : 'files'} cleaned. Counts are rule matches, not evidence of AI authorship.\n`;
 }
 
-const mime = (name: string): string => name.toLowerCase().endsWith('.md') ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+const mime = (name: string): string => {
+  switch (extension(name)) {
+    case '.json': return 'application/json';
+    case '.md': return 'text/markdown;charset=utf-8';
+    default: return 'text/plain;charset=utf-8';
+  }
+};
 
 /** Saves text as a file through a temporary object URL. Nothing leaves the browser. */
 export function downloadText(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: mime(name) }));
+  downloadBlob(name, new Blob([text], { type: mime(name) }));
+}
+
+export function downloadBlob(name: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url; link.download = name; link.rel = 'noopener';
   document.body.appendChild(link); link.click(); link.remove();

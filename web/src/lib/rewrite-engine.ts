@@ -1,0 +1,115 @@
+import { auditAiTells, cleanInvisibleChars, fixEmDashes, stripAiMarkdown, type Locale, type Tell } from './ai-tell-engine';
+import { applyEdits, styleMatches, type StyleRule } from './style-guide';
+import { rewriteAlternatives } from './tell-lexicon';
+
+export const isCliché = (tell: Tell) => ['vocabulary', 'transition', 'chinese'].includes(tell.category);
+
+export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = []) {
+  const audit = auditAiTells(text, locale, true);
+  const custom = styleMatches(text, rules);
+  let ruleIndex = 0, coveredUntil = 0;
+  const builtIn = audit.matches.filter(tell => {
+    while (ruleIndex < custom.length && custom[ruleIndex].start <= tell.start) {
+      coveredUntil = Math.max(coveredUntil, custom[ruleIndex++].end);
+    }
+    return !isCliché(tell) || coveredUntil < tell.end;
+  });
+  const clichés = builtIn.filter(isCliché).length + custom.length;
+  const weights = { ...audit.weights, clichés: Math.min(40, clichés * 4) };
+  return {
+    ...audit, weights, score: Object.values(weights).reduce((sum, points) => sum + points, 0),
+    counts: { ...audit.counts, clichés, custom: custom.length },
+    matches: [...custom, ...builtIn].sort((a, b) => a.start - b.start),
+  };
+}
+
+function leadingCue(text: string, start: number) {
+  let at = start;
+  while (at > 0 && /[ \t\r"“‘(]/u.test(text[at - 1])) at--;
+  return at === 0 || /[.!?。！？\n]/u.test(text[at - 1]);
+}
+
+function matchCase(replacement: string, source: string) {
+  if (!replacement || !/^[A-Z]/.test(source)) return replacement;
+  if (source.length > 1 && !/[a-z]/.test(source)) return replacement.toUpperCase();
+  return replacement[0].toUpperCase() + replacement.slice(1);
+}
+
+export function replacementChoices(tell: Tell): readonly string[] {
+  if (!isCliché(tell)) return tell.replacement === undefined ? [] : [tell.replacement];
+  return rewriteAlternatives(tell.text).filter((option): option is string => option !== undefined);
+}
+
+export function replacementEdit(text: string, tell: Tell, choice: string, capitalize = true) {
+  let { start, end } = tell;
+  let replacement = isCliché(tell) ? matchCase(choice, tell.text) : choice;
+  if (choice === '' && isCliché(tell)) {
+    const next = /^[ \t]*[,，:：、]?[ \t]*/u.exec(text.slice(end))![0];
+    end += next.length;
+    if (capitalize && leadingCue(text, start) && /^[a-z]/.test(text[end] ?? '')) {
+      replacement = text[end].toUpperCase();
+      end++;
+    } else if (/^\s*[.!?。！？]/u.test(text.slice(end)) && leadingCue(text, start)) {
+      end += /^[ \t]*[.!?。！？][ \t]*/u.exec(text.slice(end))?.[0].length ?? 0;
+    }
+  }
+  return { start, end, replacement, original: text.slice(start, end), category: tell.category };
+}
+
+export interface RewriteOptions {
+  locale?: Locale;
+  stripMarkdown?: boolean;
+  emDashReplacement?: 'comma' | 'hyphen' | 'parens';
+  customRules?: readonly StyleRule[];
+  rewriteClichés?: boolean;
+}
+
+export function cleanArtifacts(text: string, options: RewriteOptions = {}) {
+  const invisibles = cleanInvisibleChars(text, true);
+  const dashes = fixEmDashes(invisibles.text, options.emDashReplacement ?? 'comma');
+  const normalized = dashes.text.replaceAll('…', '...');
+  return {
+    cleanedText: options.stripMarkdown ? stripAiMarkdown(normalized).text : normalized,
+    removedInvisibleCount: invisibles.removedCount,
+  };
+}
+
+export function rewriteAiTells(text: string, options: RewriteOptions = {}) {
+  const { locale, customRules, rewriteClichés = true } = options;
+  const before = auditWriting(text, locale, customRules);
+  const candidates = rewriteClichés ? before.matches.filter(tell => isCliché(tell) || tell.category === 'custom')
+    .flatMap(tell => {
+      const preferred = replacementChoices(tell).find(choice =>
+        choice !== '' || tell.category === 'custom' || leadingCue(text, tell.start) || /^[ \t]*[,:，：]/u.test(text.slice(tell.end)));
+      if (preferred === undefined) return [];
+      const edit = replacementEdit(text, tell, preferred, false);
+      return edit.original === edit.replacement ? [] : [edit];
+    }) : [];
+  // Explicit style rules take precedence over overlapping built-in cues.
+  candidates.sort((a, b) => Number(b.category === 'custom') - Number(a.category === 'custom') || a.start - b.start || b.end - a.end);
+  const positions = new Uint8Array(text.length);
+  const replacements = candidates.filter(edit => {
+    if (positions.subarray(edit.start, edit.end).includes(1)) return false;
+    positions.fill(1, edit.start, edit.end);
+    return true;
+  }).sort((a, b) => a.start - b.start);
+  let removedOpenerEnd = -1;
+  for (const [i, edit] of replacements.entries()) {
+    if (edit.replacement !== '' || edit.category === 'custom' ||
+      (removedOpenerEnd !== edit.start && !leadingCue(text, edit.start))) continue;
+    const next = replacements[i + 1];
+    if (next?.start === edit.end) {
+      removedOpenerEnd = edit.end;
+      if (next.category !== 'custom') next.replacement = next.replacement.replace(/^[a-z]/, letter => letter.toUpperCase());
+    } else if (/^[a-z]/.test(text[edit.end] ?? '')) {
+      edit.replacement = text[edit.end].toUpperCase();
+      edit.end++;
+      edit.original = text.slice(edit.start, edit.end);
+    }
+  }
+  const { cleanedText, removedInvisibleCount } = cleanArtifacts(applyEdits(text, replacements), options);
+  const after = auditWriting(cleanedText, locale, customRules);
+  const scoreDelta = before.score - after.score;
+  return { cleanedText, beforeScore: before.score, afterScore: after.score, scoreDelta, replacements, removedInvisibleCount,
+    summary: `${replacements.length} phrases rewritten · ${removedInvisibleCount} invisible characters cleaned · AI Tell Score ${before.score} → ${after.score}` };
+}

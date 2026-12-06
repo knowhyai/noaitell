@@ -1,10 +1,10 @@
 import { clean, defaultOptions } from '../engine';
 import { codePoint, describeInvisible, meaningfulJoiner } from '../engine/characters';
 import { segment, sentences } from '../engine/segments';
-import { chinese, simpleReplacements, transitions, vocabulary } from './tell-lexicon';
+import { chinese, expandedChinese, expandedVocabulary, simpleReplacements, transitions, vocabulary } from './tell-lexicon';
 
 export type Locale = 'auto' | 'en' | 'zh';
-export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese';
+export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese' | 'custom';
 export type DashRule = 'comma' | 'hyphen' | 'parens' | 'space-hyphen' | 'period';
 export type Tone = 'concise' | 'editorial' | 'casual' | 'technical';
 interface Match {
@@ -48,6 +48,11 @@ const lexicon = [
   { category: 'transition', pattern: phrasePattern(transitions, true), reason: 'This lead-in often delays the point or repeats a transition.', suggestion: 'Start with the next claim or state how it follows from the previous sentence.' },
   { category: 'chinese', pattern: phrasePattern(chinese, false), reason: '这种套语容易让文字像模板，掩盖实际动作或结果。', suggestion: '写明谁做了什么、改变了什么，或直接写出结论。' },
 ] as const;
+const expandedLexicon = [
+  { ...lexicon[0], pattern: phrasePattern(expandedVocabulary, true) },
+  lexicon[1],
+  { ...lexicon[2], pattern: phrasePattern(expandedChinese, false) },
+];
 
 function invisibleReplacement(text: string, char: string, start: number): string | undefined {
   if (/[\u200C\u200D]/.test(char) && meaningfulJoiner(text, start)) return undefined;
@@ -94,7 +99,7 @@ function invisibleMatches(text: string): Match[] {
   });
 }
 
-function addOffsets(text: string, matches: Match[]): Tell[] {
+export function addOffsets(text: string, matches: Match[]): Tell[] {
   let at = 0, byteOffset = 0, line = 1;
   return matches.sort((a, b) => a.start - b.start || a.end - b.end).map(match => {
     if (match.start > at) {
@@ -125,12 +130,12 @@ const structural = [
     suggestion: 'Lead with the most relevant example and explain what it shows.' },
 ] as const;
 
-export function auditAiTells(text: string, locale: Locale = 'auto') {
+export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false) {
   const invisible = invisibleMatches(text);
   const matches: Match[] = [...invisible];
   const prose = segment(text).filter(part => !part.excluded);
   for (const part of prose) {
-    for (const rule of lexicon) {
+    for (const rule of expanded ? expandedLexicon : lexicon) {
       if ((locale === 'zh' && rule.category !== 'chinese') || (locale === 'en' && rule.category === 'chinese')) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
         const start = part.start + hit.index;

@@ -1,5 +1,7 @@
 import { getMcpPrompt, InvalidArguments, isRecord, MCP_SERVER, MCP_VERSIONS, mcpPrompts, mcpTools, runMcpTool } from '../../src/lib/mcp-tools';
 
+import { mcpResources, readMcpResource } from '../../src/lib/mcp-resources';
+
 type Id = string | number | null;
 type Version = typeof MCP_VERSIONS[number];
 const supported = (version: unknown): version is Version => MCP_VERSIONS.some(value => value === version);
@@ -32,12 +34,15 @@ function dispatch(message: unknown, version: Version): ReturnType<typeof error> 
         }
         return ok(id, {
           protocolVersion: supported(params.protocolVersion) ? params.protocolVersion : MCP_VERSIONS[0],
-          capabilities: { tools: {}, prompts: {} }, serverInfo: MCP_SERVER,
+          capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: MCP_SERVER,
           instructions: 'Deterministic text inspection and cleanup. Send only text you intend this endpoint to process.',
         });
       }
       case 'ping': return ok(id, {});
       case 'tools/list': return ok(id, { tools: mcpTools.map(tool => tool.definition) });
+      case 'resources/list': return ok(id, { resources: mcpResources });
+      case 'resources/templates/list': return ok(id, { resourceTemplates: [] });
+      case 'resources/read': return ok(id, readMcpResource(params.uri));
       case 'prompts/list': return ok(id, { prompts: mcpPrompts });
       case 'prompts/get': return ok(id, getMcpPrompt(params.name, params.arguments));
       case 'tools/call': {
@@ -53,7 +58,7 @@ function dispatch(message: unknown, version: Version): ReturnType<typeof error> 
   } catch (failure) {
     if (!(failure instanceof InvalidArguments)) return error(id, -32603, 'Internal error');
     if (message.method === 'tools/call') return ok(id, { content: [{ type: 'text', text: failure.message }], isError: true });
-    return error(id, -32602, failure.message);
+    return error(id, message.method === 'resources/read' ? -32002 : -32602, failure.message);
   }
 }
 

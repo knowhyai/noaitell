@@ -1,7 +1,12 @@
 import landing from '../content/locales/en/home.json';
 import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday } from './quota';
 import './style.css';
-import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type Tell } from './lib/ai-tell-engine';
+import { generateHumanizePrompt, type Tell } from './lib/ai-tell-engine';
+import { auditWriting, replacementEdit, rewriteAiTells } from './lib/rewrite-engine';
+import { mergeStyleRules, validateStyleRules, STYLE_GUIDE_KEY, type StyleRule } from './lib/style-guide';
+import { cleanDocx, readDocx, zipCleanedFiles } from './lib/docx-cleaner';
+import { bindStyleGuide, savedStyleRules, styleGuideMarkup } from './style-guide-panel';
+import { plainTextFromHtml } from './lib/rich-paste';
 import { annotatedText, auditSamples, bindTellDetails, copyText, sideBySide, telemetry, tellDetailHint, tellLegend } from './tell-workbench';
 import { analyze, defaultOptions, type Analysis, type CleanOptions, type Finding } from './engine';
 import { cleanDetailed, type CleanDetail } from './engine/clean';
@@ -9,12 +14,12 @@ import { esc } from './escape';
 import { englishFinding } from './finding-copy';
 import { examples } from './examples';
 import { explain, layoutXray, truncationNotice, xrayCounts, xrayHtml, type XRayGroup } from './xray';
-import { ACCEPT_ATTRIBUTE, FILE_LIMITS, FileTextError, batchReport, downloadText, formatSize, freeSkipReason, mergeCleaned, mergeName, readFailure, readFileText, rejectionNote, resultName, validateFiles, type BatchSummary, type FileLike } from './files';
+import { ACCEPT_ATTRIBUTE, FILE_LIMITS, FileTextError, batchReport, cleanedName, downloadBlob, downloadText, formatSize, freeSkipReason, mergeCleaned, mergeName, readFailure, readFileText, rejectionNote, resultName, validateFiles, type BatchSummary, type FileLike } from './files';
 const categoryNames={format:'Copy and formatting',pattern:'Writing patterns',typography:'Typography and characters',link:'Link privacy'} as const;
 type Tab='edit'|'xray'|'diff';
 type Cat=keyof typeof categoryNames;
 type XRayPill=XRayGroup|'total';
-interface BatchItem { id:string; name:string; size:number; source?:Blob; text:string; status:BatchSummary['status']; note:string; counts?:ReturnType<typeof xrayCounts>; cleaned?:CleanDetail }
+interface BatchItem { id:string; name:string; size:number; source?:Blob; text:string; status:BatchSummary['status']; note:string; counts?:ReturnType<typeof xrayCounts>; cleaned?:CleanDetail; docx?: Uint8Array<ArrayBuffer>; processed?: { beforeScore: number; afterScore: number; removedInvisibleCount: number; replacementCount: number; text?: string; bytes?: Uint8Array<ArrayBufferLike> } }
 const cats=Object.keys(categoryNames) as Cat[];
 const sixOptions=[['invisible','Remove invisible characters'],['markdown','Clean Markdown residue'],['typography','Normalize English punctuation'],['tracking','Remove tracking parameters'],['whitespace','Normalize whitespace'],['homoglyph','Normalize mixed-script lookalikes']] as Array<[keyof CleanOptions,string]>;
 const legendItems=[['format','Copy and formatting'],['typography','Typography and characters'],['pattern','Writing patterns'],['link','Link privacy']] as Array<[Cat,string]>;
@@ -27,7 +32,12 @@ const XRAY_DETAIL_HINT='Hover or focus a badge to see its name and code point.';
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const flagship = app.dataset?.workbench === 'flagship';
 const samples = flagship ? auditSamples : examples;
-let tellAudit: ReturnType<typeof auditAiTells> | null = null;
+let tellAudit: ReturnType<typeof auditWriting> | null = null;
+let rewriteResult: ReturnType<typeof rewriteAiTells> | null = null;
+let styleRules = flagship ? savedStyleRules() : [];
+let styleOpen = false;
+let styleMessage = '';
+let previousEdit: string | null = null;
 let flagshipMarkdown = true;
 let artifactResult = false;
 const hasResult = () => !!result || (flagship && (artifactResult || lastClean !== null));
@@ -59,16 +69,21 @@ function xrayPanel(){ const found=xrayCounts(analysis.findings), done=lastClean?
  const view=!stale&&original?layoutXray(original,analysis.findings):null;
  return `<div class="xray-bar"><div class="xray-pills" role="group" aria-label="X-Ray categories">${pill('invisible','Invisible characters')}${pill('space','Unusual spaces')}${pill('typography','Typography &amp; dashes')}${pill('total','Total changes')}</div><p class="xray-explain" id="xray-explain">${esc(explain(xrayFocus,found,lastClean))}</p></div><div class="xray-output${xrayFocus&&xrayFocus!=='total'?' focus-'+xrayFocus:''}" id="xray-output" tabindex="0" role="region" aria-label="X-Ray view of your text">${view?xrayHtml(view)+(view.truncated?`<p class="xray-truncated">${esc(truncationNotice(view))}</p>`:''):`<p class="xray-stale">Text changed. Check again to refresh the X-Ray.</p>${esc(original)}`}</div><p class="xray-detail" id="xray-detail" aria-live="polite">${esc(xrayDetail||XRAY_DETAIL_HINT)}</p>`; }
 function examplesRow(){return `<div class="examples" role="group" aria-label="Try an example"><span class="examples-label">Try an example:</span>${samples.map(e=>`<button type="button" data-example="${e.id}" title="${esc(e.title)}">${esc(e.label)}</button>`).join('')}</div>`}
-function fileZone(){ return `<section class="file-zone" aria-label="Local text files"><div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Load .txt or .md files from this device. Files are read in your browser and never uploaded."><input id="file-input" type="file" accept="${ACCEPT_ATTRIBUTE}" multiple hidden><svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="dz-text"><strong>Drop .txt or .md files here</strong> or <span class="dz-browse">browse this device</span><small>Files are read in your browser only and never uploaded. Up to ${FILE_LIMITS.maxFiles} files, ${FILE_LIMITS.maxBytes / 1024 / 1024} MB each.</small></span></div>${sourceName?`<p class="file-chip" role="status">Loaded <strong>${esc(sourceName)}</strong> · ${formatSize(sourceSize)} · read locally, never uploaded. Use Clear to remove it.</p>`:''}${notice?`<p class="file-note" role="status">${esc(notice)}</p>`:''}${batch.length?fileList():''}</section>`; }
+const docxType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const flagshipAccept = ACCEPT_ATTRIBUTE + ',.docx,' + docxType;
+function fileZone(){ const extensions = flagship ? '.docx / .md / .txt' : '.txt or .md'; return `<section class="file-zone" aria-label="Local text files">${flagship ? `<h2>Batch Files <small>(${extensions})</small></h2>` : ''}<div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Load ${extensions} files from this device. Files are read in your browser and never uploaded."><input id="file-input" type="file" accept="${flagship ? flagshipAccept : ACCEPT_ATTRIBUTE}" multiple hidden><svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="dz-text"><strong>Drop ${extensions} files here</strong> or <span class="dz-browse">browse this device</span><small>Files are read in your browser only and never uploaded. Up to ${FILE_LIMITS.maxFiles} files, ${FILE_LIMITS.maxBytes / 1024 / 1024} MB each.</small></span></div>${sourceName?`<p class="file-chip" role="status">Loaded <strong>${esc(sourceName)}</strong> · ${formatSize(sourceSize)} · read locally, never uploaded. Use Clear to remove it.</p>`:''}${notice?`<p class="file-note" role="status">${esc(notice)}</p>`:''}${batch.length?fileList():''}</section>`; }
 function fileRow(item:BatchItem){ const counts=item.counts?`${item.counts.invisible} invisible · ${item.counts.space} ${item.counts.space===1?'space':'spaces'} · ${item.counts.typography} typography`:'';
- const status=item.status==='reading'?'Reading…':item.status==='ready'?`${countWords(item.text)} ${countWords(item.text)===1?'word':'words'} · ready`:item.status==='cleaned'?`Cleaned · ${esc(item.note)}`:item.status==='skipped'?`Skipped · ${esc(item.note)}`:`Failed · ${esc(item.note)}`;
- return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><span class="file-counts">${counts}</span><span class="file-status">${status}</span><span class="file-actions">${item.text?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
-function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, done=batch.filter(i=>i.cleaned).length;
- return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${done?'':'disabled'}>Download merged</button><button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan). Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
+ const status=item.status==='reading'?'Reading…':item.status==='ready'?`${countWords(item.text)} ${countWords(item.text)===1?'word':'words'} · ${esc(item.note || 'ready')}`:item.status==='cleaned'?`Cleaned · ${esc(item.note)}`:item.status==='skipped'?`Skipped · ${esc(item.note)}`:`Failed · ${esc(item.note)}`;
+ return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><span class="file-counts">${counts}</span><span class="file-status">${status}</span><span class="file-actions">${item.text&&!item.docx?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned||item.processed?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
+function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, done=batch.filter(i=>i.cleaned || i.processed).length;
+ const mergeable=batch.some(i=>i.cleaned || i.processed?.text !== undefined);
+ return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan). Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
 function flagshipToolbar(has: boolean) {
-  return `<div class="flagship-actions"><div><button id="clean-artifacts" class="primary" ${has?'':'disabled'}>Clean All Artifacts</button>
+  return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>Clean &amp; Rewrite Clichés</button>
+    <button id="clean-artifacts" ${has?'':'disabled'}>Clean All Artifacts</button>
     <button id="copy-prompt" ${has?'':'disabled'}>Copy Precision Humanize Prompt</button>
-    ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
+    ${previousEdit !== null ? '<button id="undo-highlight">Undo last edit</button>' : ''}
+    ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button id="discard-preview">Discard preview</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
     </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div></div>`;
 }
 function render(){
@@ -76,21 +91,25 @@ function render(){
  const has=!!original.trim(), nActive=active().length, nRender=renderable().length;
  const formattedDensity=analysis.density===null?'Short text: counts only':`${analysis.density} per 1,000 visible characters`;
  const pageNote='Remove AI tells, make text sound natural. Check formatting and writing patterns locally.';
+ const existingGuide = flagship ? app.querySelector<HTMLDetailsElement>('#style-guide') : null;
+ if (existingGuide) styleOpen = existingGuide.open;
+ const currentRewrite = artifactResult ? rewriteResult : null;
  const ae=document.activeElement as HTMLTextAreaElement|null; let refocus=false, selStart=0, selEnd=0, scrollTop=0; if(ae&&ae.id==='editor'&&typeof ae.setSelectionRange==='function'){refocus=true;selStart=ae.selectionStart;selEnd=ae.selectionEnd;scrollTop=ae.scrollTop;}
  const nSelected=sixOptions.filter(([k])=>opts[k]).length;
  const legend=has&&nRender>0&&!stale&&showHighlights?`<div class="legend">${legendItems.map(([k,n])=>`<span class="legend-item"><i class="dot ${k}"></i>${n}</span>`).join('')}</div>`:'';
  const pills=xrayCounts(analysis.findings), nXray=has&&!stale?pills.invisible+pills.space+pills.typography:0;
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
- app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">Score ${tellAudit.score}/100</a>`:''}</div>${flagship?'':`<p class="page-note">${pageNote}</p>`}
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}</div>${flagship?'':`<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
 <div class="workspace"><section class="panes"><nav class="tabs" aria-label="Workbench view">${tabBtn('edit',flagship?'Edit':'Input / Edit',true)}${tabBtn('xray',flagship?'X-Ray Highlight':'X-Ray',true,flagship?tellAudit?.matches.length:nXray)}${tabBtn('diff',flagship?'Side-by-Side Diff':'Cleanup Diff',flagship?has:!!result)}</nav>
 <div class="edit-hint">${examplesRow()}<div class="edit-tools"><button type="button" id="clear" ${has||batch.length?'':'disabled'}>Clear</button><span class="char-count">Characters ${analysis.visibleChars}</span></div></div>
 <div class="tab-body">
 <div class="tab-panel ${activeTab==='edit'?'active':''}" data-panel="edit"><div class="editor-stack"><div id="backdrop" class="editor-backdrop" aria-hidden="true"></div><textarea aria-label="Source text" id="editor" placeholder="Paste or type text to check locally…">${esc(original)}</textarea></div></div>
 <div class="tab-panel ${activeTab==='xray'?'active':''}" data-panel="xray">${!has?'<p class="panel-hint muted">Paste text, load a .txt or .md file below, or pick an example above to see the X-Ray view.</p>':activeTab==='xray'?(flagship&&!stale?flagshipXray():xrayPanel()):''}</div>
-<div class="tab-panel ${activeTab==='diff'?'active':''}" data-panel="diff"><div class="pane-head"><h2>Result · Changes</h2><div><button data-view="result" class="${preview?'':'active'}">Result</button><button data-view="diff" class="${preview?'active':''}">Diff</button></div></div><div class="result-body ${preview?'diff-view':''}">${preview?diff():hasResult()?'<pre>'+esc(result)+'</pre>':'<p class="muted">Your result appears here. Your source stays unchanged.</p>'}</div></div>
+<div class="tab-panel ${activeTab==='diff'?'active':''}" data-panel="diff"><div class="pane-head"><h2>Result · Changes</h2><div><button data-view="result" class="${preview?'':'active'}">Result</button><button data-view="diff" class="${preview?'active':''}">Diff</button></div></div><div class="result-body ${preview?'diff-view':''}">${currentRewrite ? `<p class="rewrite-summary" aria-live="polite"><strong>AI Tell Score <span>${currentRewrite.beforeScore} → ${currentRewrite.afterScore}</span></strong><span>${currentRewrite.replacements.length} phrases rewritten · ${currentRewrite.removedInvisibleCount} invisible ${currentRewrite.removedInvisibleCount === 1 ? 'character' : 'characters'} cleaned</span></p>` : ''}${preview?diff():hasResult()?'<pre>'+esc(result)+'</pre>':'<p class="muted">Your result appears here. Your source stays unchanged.</p>'}</div></div>
 </div>${flagship ? flagshipToolbar(has) : `<div class="clean-action"><button id="clean" class="primary" ${has?'':'disabled'}>${esc(landing.toolCopy.cleanLabel)}</button><p class="trust-line">${esc(landing.toolCopy.trustLine)}</p></div>`}${flagship&&has&&activeTab==='xray'&&!stale?`<div class="tell-detail" data-tell-detail aria-live="polite">${tellDetailHint}</div>`:''}</section>
-${flagship ? telemetry(stale?null:tellAudit,'tell-telemetry') : ''}
+${flagship ? telemetry(stale?null:tellAudit,'tell-telemetry',stale?'':original,!!currentRewrite) : ''}
+${flagship ? styleGuideMarkup(styleOpen, styleRules, styleMessage) : ''}
 ${fileZone()}
 <aside class="controls"><div class="drawer-head"><span>Check and clean</span><button data-drawer="close">Collapse</button></div><div class="controls-inner">
 <section class="stats-block">${legend}<div class="pane-head"><h2>Source · Check</h2><label><input id="hide" type="checkbox" ${showHighlights?'':'checked'}/> Hide highlights</label></div>${has?`<div class="stats"><div><strong>${formattedDensity}</strong><small>Pattern density</small></div><div><strong>${analysis.formatHits}</strong><small>Format matches</small></div><div><strong>${analysis.reviewCount}</strong><small>For review</small></div></div><p class="disclaimer">Counts do not represent AI generation probability. Invisible characters: ${analysis.invisibleCount} matches${analysis.scaffoldChains>0?`<br/>Found ${analysis.scaffoldChains} ordered scaffold chain(s) (may overlap findings above); excluded from pattern density. Structural reference only, not an authorship judgment.`:''}</p>`:'<p class="empty-stats">Paste text to see pattern density and findings. Try an example above to explore a sample.</p>'}</section>
@@ -102,29 +121,31 @@ ${fileZone()}
  if(activeTab==='edit')renderBackdrop();
  const output=document.querySelector<HTMLElement>('#xray-output'); if(output)output.scrollTop=xrayScroll;
  bind();
-if (flagship && activeTab === 'xray' && tellAudit && !stale) bindTellDetails(app, tellAudit.matches, replaceTell);
+if (flagship && activeTab === 'xray' && tellAudit && !stale) bindTellDetails(app, tellAudit.matches, replaceTell, original);
 if(refocus){const ed=document.querySelector<HTMLTextAreaElement>('#editor'); ed?.focus(); ed?.setSelectionRange(selStart,selEnd); if(ed)ed.scrollTop=scrollTop; syncScroll();}
 }
-function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditAiTells(original):null;stale=false;render(); }
+function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditWriting(original, 'auto', styleRules):null;stale=false;render(); }
 function scheduleRescan(){ if(rescanTimer!==undefined)clearTimeout(rescanTimer); rescanTimer=setTimeout(()=>{rescanTimer=undefined;scan();},RESCAN_DELAY); }
 let quotaMessage='';
 function doClean(high=false){const quota=consumeUse(original,deviceStore());quotaMessage=quota.message;if(!quota.ok){render();return;}artifactResult=false;const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}lastClean=cleanDetailed(original,copy,new Set(analysis.findings.filter(f=>f.ignored).map(f=>f.id)));result=lastClean.text;preview=true;activeTab='diff';render();}
-function cleanArtifacts() {
+function cleanArtifacts(rewriteClichés: boolean) {
   const quota = consumeUse(original, deviceStore());
   quotaMessage = quota.message;
   if (!quota.ok) { scan(); return; }
   lastClean = null;
-  const dashes = fixEmDashes(cleanInvisibleChars(original, true).text).text.replaceAll('…', '...');
-  result = flagshipMarkdown ? stripAiMarkdown(dashes).text : dashes;
+  rewriteResult = rewriteAiTells(original, { stripMarkdown: flagshipMarkdown, rewriteClichés, customRules: styleRules });
+  result = rewriteResult.cleanedText;
   artifactResult = true;
   preview = true;
   activeTab = 'diff';
   scan();
   app.querySelector<HTMLButtonElement>('[data-tab="diff"]')?.focus({ preventScroll: true });
 }
-function replaceTell(tell: Tell) {
-  if (tell.replacement === undefined || stale || original.slice(tell.start, tell.end) !== tell.text) return;
-  original = original.slice(0, tell.start) + tell.replacement + original.slice(tell.end);
+function replaceTell(tell: Tell, choice = tell.replacement) {
+  if (choice === undefined || stale || original.slice(tell.start, tell.end) !== tell.text) return;
+  const { start, end, replacement } = replacementEdit(original, tell, choice);
+  previousEdit = original;
+  original = original.slice(0, start) + replacement + original.slice(end);
   ignored.clear();
   result = '';
   artifactResult = false;
@@ -135,20 +156,25 @@ function replaceTell(tell: Tell) {
   (nearby ?? app.querySelector<HTMLButtonElement>('[data-tab="xray"]'))?.focus({ preventScroll: true });
 }
 // Puts text into the editor and opens it in X-Ray; the file name only decides the download name.
-function loadText(text:string,name=''){ artifactResult=false; original=text; sourceName=name; ignored.clear(); result=''; lastClean=null; preview=false; xrayFocus=null; activeTab='xray'; scan(); if(flagship){const output=app.querySelector<HTMLElement>('#xray-output');if(output)output.scrollTop=0;}else revealXray(); }
+function loadText(text:string,name=''){ artifactResult=false; previousEdit=null; original=text; sourceName=name; ignored.clear(); result=''; lastClean=null; preview=false; xrayFocus=null; activeTab='xray'; scan(); if(flagship){const output=app.querySelector<HTMLElement>('#xray-output');if(output)output.scrollTop=0;}else revealXray(); }
 // On a phone the pills and explanation fill the first screen, so after an explicit load the annotated text is
 // brought into view. Nothing scrolls on wider screens or unless the visitor asked for the load.
 function revealXray(){ if(typeof window==='undefined'||typeof window.matchMedia!=='function'||!window.matchMedia('(max-width: 767px)').matches)return; const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'; document.querySelector<HTMLElement>('.panes')?.scrollIntoView?.({block:'start',behavior}); }
-function clearAll(){ artifactResult=false; original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; scan(); }
+function clearAll(){ artifactResult=false; previousEdit=null; original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; scan(); }
 function useExample(id:string){ const example=samples.find(e=>e.id===id); if(!example)return; sourceName=''; sourceSize=0; loadText(example.text);
   if (flagship) app.querySelector<HTMLButtonElement>(`[data-example="${id}"]`)?.focus({ preventScroll: true });
 }
 const itemOf=(id:string)=>batch.find(item=>item.id===id);
 async function acceptFiles(files:FileLike[]){
- const {accepted,rejected}=validateFiles(files), notes=rejected.map(r=>rejectionNote(r.reason,r.file.name));
+ const {accepted,rejected}=validateFiles(files, FILE_LIMITS, flagship), notes=rejected.map(r=>rejectionNote(r.reason,r.file.name,FILE_LIMITS,flagship));
+ if (flagship && batchRunning) return;
+ if (flagship && accepted.length > FILE_LIMITS.maxFiles - batch.length) {
+  accepted.splice(FILE_LIMITS.maxFiles - batch.length);
+  notes.push(`The batch holds up to ${FILE_LIMITS.maxFiles} files. Remove a file before adding more.`);
+ }
  if(!accepted.length){ notice=notes.join(' '); render(); return; }
  // One file opens in the workbench unless a file list is already open; several files open the list.
- if(accepted.length===1&&!batch.length){
+ if(!flagship&&accepted.length===1&&!batch.length){
   const file=accepted[0]!; notice=`Reading ${file.name} locally…`; render();
   try{ const {text,undecodable}=await readFileText(file as Blob); sourceSize=file.size; notice=[...notes,undecodable?`${file.name} has bytes that are not valid text; they appear as �.`:''].filter(Boolean).join(' '); loadText(text,file.name); }
   catch(error){ notice=[...notes,error instanceof FileTextError?rejectionNote(error.reason,file.name):`${file.name} could not be read.`].join(' '); render(); }
@@ -156,14 +182,52 @@ async function acceptFiles(files:FileLike[]){
  batch.push(...accepted.map(file=>({ id:'f'+(++fileSeq), name:file.name, size:file.size, source:file as Blob, text:'', status:'reading' as const, note:'' })));
  notice=notes.join(' '); batchRunning=true; render();
  for(const item of batch.filter(i=>i.status==='reading')){
-  try{ const {text}=await readFileText(item.source!); item.text=text; item.counts=xrayCounts(analyze(text).findings); item.status='ready'; }
-  catch(error){ item.status='error'; item.note=readFailure(error); }
+  try {
+    if (flagship && /\.docx$/i.test(item.name)) {
+      item.docx = new Uint8Array(await item.source!.arrayBuffer());
+      item.text = readDocx(item.docx).text;
+    } else {
+      item.text = (await readFileText(item.source!)).text;
+    }
+    if (flagship && !item.text.trim()) throw new FileTextError('empty');
+    if (!flagship) item.counts = xrayCounts(analyze(item.text).findings);
+    item.status = 'ready';
+  } catch (error) {
+    item.status = 'error';
+    item.note = item.docx && !(error instanceof FileTextError) ? 'Invalid or unsupported Word document.' : readFailure(error);
+  } finally {
+    item.source = undefined;
+  }
   render(); await new Promise<void>(resolve=>setTimeout(resolve,0)); }
  batchRunning=false; render();
 }
 // Every cleaning goes through the same daily allowance as pasted text, whatever its source.
 // "exhausted" means the allowance itself is spent, so a batch stops there; a plain "skipped" file costs nothing.
 function cleanFile(item:BatchItem): 'cleaned'|'skipped'|'exhausted'{ const skip=freeSkipReason(item.text); if(skip){ item.status='skipped'; item.note=skip; return 'skipped'; }
+ if (flagship) {
+   if (usedToday(deviceStore()) >= DAILY_LIMIT) {
+     item.note = quotaMessage = 'You have used today’s 3 free cleanings. Come back tomorrow.';
+     return 'exhausted';
+   }
+   try {
+     const options = { customRules: styleRules, stripMarkdown: flagshipMarkdown && !/\.md$/i.test(item.name) };
+     const audited = item.docx ? cleanDocx(readDocx(item.docx), options) : rewriteAiTells(item.text, options);
+     const quota = consumeUse(item.text, deviceStore());
+     quotaMessage = quota.message;
+     if (!quota.ok) { item.note = quota.message; return 'exhausted'; }
+     item.processed = 'bytes' in audited ? audited : {
+       ...audited, text: audited.cleanedText, replacementCount: audited.replacements.length,
+     };
+     const { beforeScore, afterScore, removedInvisibleCount, replacementCount } = item.processed;
+     item.status = 'cleaned';
+     item.note = `AI Tell Score ${beforeScore} → ${afterScore} · ${removedInvisibleCount} invisible cleaned · ${replacementCount} phrases rewritten`;
+     return 'cleaned';
+   } catch {
+     item.status = 'error';
+     item.note = 'Could not clean this file.';
+     return 'skipped';
+   }
+ }
  const quota=consumeUse(item.text,deviceStore()); quotaMessage=quota.message; if(!quota.ok){ item.status='skipped'; item.note=quota.message; return 'exhausted'; }
  item.cleaned=cleanDetailed(item.text,{...opts},new Set()); item.status='cleaned'; item.note=`${item.cleaned.processed} ${item.cleaned.processed===1?'change':'changes'}`; return 'cleaned'; }
 function cleanAllFiles(){ let exhausted=false; for(const item of batch){ if(exhausted||item.status!=='ready')continue; if(cleanFile(item)==='exhausted')exhausted=true; } render(); }
@@ -191,7 +255,9 @@ function onClickDelegated(e:Event){ const el=(e.target as HTMLElement).closest<H
  else if(el.classList.contains('xray-badge'))focusFinding(el.dataset.finding!);
  else if(el.dataset.fileOpen){const item=itemOf(el.dataset.fileOpen); if(item){sourceSize=item.size; loadText(item.text,item.name);}}
  else if(el.dataset.fileClean){const item=itemOf(el.dataset.fileClean); if(item){cleanFile(item);render();}}
- else if(el.dataset.fileDownload){const item=itemOf(el.dataset.fileDownload); if(item?.cleaned)downloadText(resultName(item.name,!opts.plainText),item.cleaned.text);}
+ else if(el.dataset.fileDownload){const item=itemOf(el.dataset.fileDownload); if(item?.processed?.bytes) downloadBlob(cleanedName(item.name,true), new Blob([new Uint8Array(item.processed.bytes)],{type:docxType}));
+ else if(item?.processed?.text !== undefined)downloadText(cleanedName(item.name),item.processed.text);
+ else if(item?.cleaned)downloadText(resultName(item.name,!opts.plainText),item.cleaned.text);}
  else if(el.dataset.fileRemove){batch=batch.filter(item=>item.id!==el.dataset.fileRemove); render();}
 }
 // A browser also fires mouseover and mouseout when content scrolls under a pointer that never moved. Those
@@ -201,14 +267,45 @@ let pointerX=-1, pointerY=-1;
 function onHover(e:MouseEvent){ if(e.clientX===pointerX&&e.clientY===pointerY)return; const t=e.target as HTMLElement; const m=t.closest<HTMLElement>('mark[data-finding],.xray-badge[data-finding]'); const row=t.closest<HTMLElement>('.finding[data-find]'); setHot(m?.dataset.finding||row?.dataset.find||null); showDetail(t.closest<HTMLElement>('[data-xray-detail]')); }
 function onHoverOut(e:MouseEvent){ if(e.clientX===pointerX&&e.clientY===pointerY)return; const rel=e.relatedTarget as HTMLElement|null; if(rel&&typeof rel.closest==='function'&&(rel.closest('mark[data-finding],.xray-badge[data-finding]')||rel.closest('.finding[data-find]')))return; setHot(null); }
 function onFocusIn(e:FocusEvent){ const t=e.target as HTMLElement|null; showDetail(t&&typeof t.closest==='function'?t.closest<HTMLElement>('[data-xray-detail]'):null); }
-function onEditorInput(){ const editor=document.querySelector<HTMLTextAreaElement>('#editor'); if(!editor)return; original=editor.value; if(composing)return; if(flagship&&hasResult()){result='';lastClean=null;artifactResult=false;} if(result){stale=true;render();return;} if(analysis.findings.length){stale=true;scheduleRescan();render();} else scan(); }
+function onEditorInput(){ const editor=document.querySelector<HTMLTextAreaElement>('#editor'); if(!editor)return; original=editor.value; if(composing)return; previousEdit=null; if(flagship&&hasResult()){result='';lastClean=null;artifactResult=false;} if(result){stale=true;render();return;} if(analysis.findings.length){stale=true;scheduleRescan();render();} else scan(); }
 // Backdrop marks receive no mouse events under the textarea, so the caret position
 // drives the editor↔detail linkage: click/select locate the active finding at selectionStart.
 function onCursor(){ const ed=document.querySelector<HTMLTextAreaElement>('#editor'); if(!ed||typeof ed.selectionStart!=='number')return; const hit=sortedActive().find(f=>f.start<=ed.selectionStart&&ed.selectionStart<f.end); if(!hit){setHot(null);return;} setHot(hit.id); navIndex=sortedActive().findIndex(x=>x.id===hit.id); document.querySelector(`.finding[data-find="${hit.id}"]`)?.scrollIntoView({block:'nearest'}); }
 const hasFiles=(e:DragEvent)=>Array.from(e.dataTransfer?.types||[]).includes('Files');
 function bindFlagship() {
   const status = app.querySelector<HTMLElement>('[data-copy-status]');
-  app.querySelector('#clean-artifacts')?.addEventListener('click', cleanArtifacts);
+  app.querySelector('#clean-artifacts')?.addEventListener('click', () => cleanArtifacts(false));
+  app.querySelector('#clean-rewrite')?.addEventListener('click', () => cleanArtifacts(true));
+  const discard = () => {
+    rewriteResult = null;
+    result = '';
+    artifactResult = false;
+    lastClean = null;
+    activeTab = 'edit';
+    scan();
+    app.querySelector<HTMLButtonElement>('[data-tab="edit"]')?.focus({ preventScroll: true });
+  };
+  app.querySelector('#discard-preview')?.addEventListener('click', discard);
+  app.querySelector('#undo-highlight')?.addEventListener('click', () => {
+    if (previousEdit === null) return;
+    original = previousEdit;
+    previousEdit = null;
+    discard();
+  });
+  const panel = app.querySelector<HTMLDetailsElement>('#style-guide');
+  if (panel) bindStyleGuide(panel, styleRules, (rules, action, message) => {
+    const accepted = validateStyleRules(rules);
+    const next = action === 'merge' ? mergeStyleRules(styleRules, accepted) : accepted;
+    deviceStore().setItem(STYLE_GUIDE_KEY, JSON.stringify(next));
+    styleRules = next;
+    styleMessage = message;
+    rewriteResult = null;
+    artifactResult = false;
+    result = '';
+    lastClean = null;
+    scan();
+    app.querySelector<HTMLInputElement>('#style-guide input[name="find"]')?.focus({ preventScroll: true });
+  });
   app.querySelector('#copy-prompt')?.addEventListener('click', () => {
     if (status) status.textContent = 'Preparing prompt…';
     const { prompt } = generateHumanizePrompt(original);
@@ -229,13 +326,28 @@ function bindFlagship() {
     }
   });
 }
-function bind(){if(flagship)bindFlagship();const editor=document.querySelector<HTMLTextAreaElement>('#editor'); editor?.addEventListener('input',onEditorInput); editor?.addEventListener('scroll',syncScroll); editor?.addEventListener('click',onCursor); editor?.addEventListener('select',onCursor); editor?.addEventListener('compositionstart',()=>{composing=true;if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;}}); editor?.addEventListener('compositionend',()=>{composing=false;onEditorInput()});
+function bind(){if(flagship)bindFlagship();const editor=document.querySelector<HTMLTextAreaElement>('#editor'); editor?.addEventListener('input',onEditorInput);
+if (flagship) editor?.addEventListener('paste', event => {
+  const html = event.clipboardData?.getData('text/html');
+  if (!html) return;
+  const text = plainTextFromHtml(html);
+  if (!text && event.clipboardData?.getData('text/plain')) return;
+  event.preventDefault();
+  editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
+  onEditorInput();
+}); editor?.addEventListener('scroll',syncScroll); editor?.addEventListener('click',onCursor); editor?.addEventListener('select',onCursor); editor?.addEventListener('compositionstart',()=>{composing=true;if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;}}); editor?.addEventListener('compositionend',()=>{composing=false;onEditorInput()});
 document.querySelector('#clear')?.addEventListener('click',clearAll);document.querySelector('#rescan')?.addEventListener('click',()=>scan());document.querySelector('#hide')?.addEventListener('change',e=>{showHighlights=!(e.target as HTMLInputElement).checked;render()});
 document.querySelectorAll<HTMLInputElement>('[data-option]').forEach(i=>i.onchange=()=>{opts[i.dataset.option as keyof CleanOptions]=i.checked;render()});document.querySelector('#clean')?.addEventListener('click',()=>doClean());document.querySelector('#mobile-clean')?.addEventListener('click',()=>doClean());document.querySelector('#high')?.addEventListener('click',()=>doClean(true));document.querySelector('#copy')?.addEventListener('click',()=>{navigator.clipboard?.writeText(result);const btn=document.querySelector<HTMLButtonElement>('#copy');if(btn){btn.textContent='Copied ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy result';},1600);}});document.querySelector('#download')?.addEventListener('click',()=>{if(result)downloadText(resultName(sourceName,!opts.plainText),result);});document.querySelector('#restore')?.addEventListener('click',()=>{artifactResult=false;result='';lastClean=null;preview=false;activeTab='edit';render()});
 const input=document.querySelector<HTMLInputElement>('#file-input'), zone=document.querySelector<HTMLElement>('#dropzone'), pick=()=>input?.click?.();
 zone?.addEventListener('click',pick);zone?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();} });
 input?.addEventListener('change',()=>{ const files=input.files?Array.from(input.files):[]; input.value=''; if(files.length)void acceptFiles(files); });
-document.querySelector('#batch-clean')?.addEventListener('click',cleanAllFiles);document.querySelector('#batch-merge')?.addEventListener('click',()=>{ const done=batch.filter(item=>item.cleaned); if(done.length)downloadText(mergeName(done.map(item=>item.name),!opts.plainText),mergeCleaned(done.map(item=>({name:item.name,text:item.cleaned!.text})))); });document.querySelector('#batch-report')?.addEventListener('click',()=>downloadText('noaitell-report.txt',batchReport(batch)));document.querySelector('#batch-clear')?.addEventListener('click',()=>{batch=[];render()});
+document.querySelector('#batch-clean')?.addEventListener('click',cleanAllFiles);document.querySelector('#batch-merge')?.addEventListener('click',()=>{ const done=batch.filter(item=>item.cleaned || item.processed?.text !== undefined); if(done.length)downloadText(mergeName(done.map(item=>item.name),!opts.plainText),mergeCleaned(done.map(item=>({name:item.name,text:item.processed?.text ?? item.cleaned!.text})))); });document.querySelector('#batch-zip')?.addEventListener('click', () => {
+ const encoder = new TextEncoder();
+ const entries = batch.flatMap(item => item.processed ? [{
+   name: cleanedName(item.name, true), bytes: item.processed.bytes ?? encoder.encode(item.processed.text),
+ }] : []);
+ if (entries.length >= 2) downloadBlob('noaitell-cleaned.zip',new Blob([new Uint8Array(zipCleanedFiles(entries))],{type:'application/zip'}));
+});document.querySelector('#batch-report')?.addEventListener('click',()=>downloadText('noaitell-report.txt',batchReport(batch)));document.querySelector('#batch-clear')?.addEventListener('click',()=>{batch=[];render()});
 app.onclick=onClickDelegated; app.onmouseover=onHover; app.onmouseout=onHoverOut; app.onmousemove=(e:MouseEvent)=>{pointerX=e.clientX;pointerY=e.clientY;}; app.addEventListener('focusin',onFocusIn);
 // The whole workbench accepts file drops; text dragged inside the editor keeps its normal behaviour.
 app.ondragover=e=>{ if(!hasFiles(e))return; e.preventDefault(); zone?.classList.add('dragging'); };

@@ -1,4 +1,4 @@
-import { MCP_VERSIONS, mcpTools, runMcpTool } from './lib/mcp-tools';
+import { MCP_SERVER, MCP_VERSIONS, mcpTools, runMcpTool } from './lib/mcp-tools';
 import { auditSamples, copyText } from './tell-workbench';
 
 const root = document.querySelector<HTMLElement>('[data-mcp-inspector]')!;
@@ -13,44 +13,102 @@ const remote = root.querySelector<HTMLButtonElement>('[data-mcp-remote]')!;
 const sample = auditSamples[0].text;
 let pending = false;
 
-for (const { definition } of mcpTools) select.add(new Option(definition.title, definition.name));
-source.value = sample;
+const groups = [...root.querySelectorAll<HTMLButtonElement>('[data-mcp-group]')];
+const sourceLabel = root.querySelector<HTMLLabelElement>('[for="mcp-text"]')!;
+const sampleRules = [{ find: 'tapestry', replace: 'mix' }];
+const sampleDocuments = [{ name: 'Blog draft', text: sample }, { name: 'Short note', text: 'We posted the draft on Monday.' }];
+const drafts = { text: sample, documents: JSON.stringify(sampleDocuments, null, 2) };
+let sourceKind: keyof typeof drafts = 'text';
 
 function selectedTool() {
-  return mcpTools[select.selectedIndex];
+  return mcpTools.find(tool => tool.definition.name === select.value)!;
 }
+
+function renderGroup(group: string) {
+  groups.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mcpGroup === group)));
+  select.replaceChildren(...mcpTools.filter(tool => tool.group === group).map(({ definition }) => new Option(definition.title, definition.name)));
+  renderOption();
+}
+
+const labels: Record<string, string> = {
+  locale: 'Language', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
+  customRules: 'Custom rules (JSON, optional)', rules: 'Style rules (JSON)', caseSensitive: 'Case sensitive',
+  normalizeQuotes: 'Normalize quotes', keepParagraphs: 'Keep paragraphs', tone: 'Tone', replacement: 'Replacement',
+};
 
 function renderOption() {
-  const { definition, option } = selectedTool();
-  const label = document.createElement('label');
-  label.htmlFor = 'mcp-option';
-  const name = option.name.replace(/[A-Z]/g, char => ' ' + char.toLowerCase());
-  label.textContent = name[0].toUpperCase() + name.slice(1);
-  let control: HTMLInputElement | HTMLSelectElement;
-  if (option.schema.type === 'boolean') {
-    control = document.createElement('input');
-    control.type = 'checkbox';
-    control.checked = option.schema.default;
-    label.className = 'check-option';
-    label.prepend(control, ' ');
-    optionSlot.replaceChildren(label);
-  } else {
-    control = document.createElement('select');
-    const schema = option.schema;
-    schema.enum.forEach(value => (control as HTMLSelectElement).add(new Option(value.replaceAll('-', ' '), value)));
-    control.value = schema.default;
-    optionSlot.replaceChildren(label, control);
+  const { definition } = selectedTool();
+  sourceKind = Object.hasOwn(definition.inputSchema.properties, 'documents') ? 'documents' : 'text';
+  sourceLabel.textContent = sourceKind === 'documents' ? 'Documents (JSON)' : 'Source text';
+  source.value = drafts[sourceKind];
+  optionSlot.replaceChildren();
+  for (const [name, schema] of Object.entries(definition.inputSchema.properties)) {
+    if (name === 'text' || name === 'documents') continue;
+    const label = document.createElement('label');
+    label.textContent = labels[name] ?? name;
+    let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+    if (schema.type === 'boolean') {
+      control = document.createElement('input');
+      control.type = 'checkbox';
+      control.checked = schema.default ?? false;
+      label.className = 'check-option';
+      label.prepend(control, ' ');
+    } else if (schema.type === 'string') {
+      const field = document.createElement('select');
+      schema.enum?.forEach(value => field.add(new Option(value.replaceAll('-', ' '), value)));
+      field.value = schema.default ?? '';
+      control = field;
+    } else {
+      const field = document.createElement('textarea');
+      field.rows = 3;
+      field.spellcheck = false;
+      field.placeholder = JSON.stringify(sampleRules);
+      if (name === 'rules') field.value = JSON.stringify(sampleRules);
+      control = field;
+    }
+    control.id = `mcp-option-${name}`;
+    label.htmlFor = control.id;
+    control.dataset.argument = name;
+    if (schema.description) control.title = schema.description;
+    const row = document.createElement('div');
+    row.append(label);
+    if (!label.contains(control)) row.append(control);
+    optionSlot.append(row);
   }
-  control.id = 'mcp-option';
-  control.title = option.description;
   desc.textContent = definition.description;
-  status.textContent = '';
-  output.textContent = 'Tool results appear here.';
+  clearResult();
 }
 
-function argumentsFor(text: string) {
-  const control = optionSlot.querySelector<HTMLInputElement | HTMLSelectElement>('#mcp-option')!;
-  return { text, [selectedTool().option.name]: control instanceof HTMLInputElement ? control.checked : control.value };
+function argumentsForSample() {
+  switch (selectedTool().definition.name) {
+    case 'batch_audit_documents': return { documents: sampleDocuments };
+    case 'check_style_guide': return { text: sample, rules: sampleRules };
+    default: return { text: sample };
+  }
+}
+
+function localArguments() {
+  const args: Record<string, unknown> = sourceKind === 'documents' ?
+    { documents: parseJson(source.value, 'Documents') } : { text: source.value };
+  for (const control of optionSlot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-argument]')) {
+    const name = control.dataset.argument!;
+    if (control instanceof HTMLTextAreaElement) {
+      if (control.value.trim()) args[name] = parseJson(control.value, labels[name]);
+    } else {
+      args[name] = control instanceof HTMLInputElement ? control.checked : control.value;
+    }
+  }
+  return args;
+}
+
+function parseJson(value: string, label: string): unknown {
+  try { return JSON.parse(value); }
+  catch { throw new Error(`${label}: enter a valid JSON array.`); }
+}
+
+function setDisabled(disabled: boolean) {
+  for (const control of [select, source, remote, run, ...groups,
+    ...optionSlot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-argument]')]) control.disabled = disabled;
 }
 
 async function rpc(method: string, params: Record<string, unknown> = {}, id: number | undefined = undefined, protocol?: string) {
@@ -72,13 +130,15 @@ function show(result: unknown, message: string) {
   status.textContent = message;
 }
 function clearResult() { output.textContent = 'Tool results appear here.'; status.textContent = ''; }
-renderOption();
+source.value = sample;
+renderGroup('audit');
+groups.forEach(button => button.onclick = () => renderGroup(button.dataset.mcpGroup!));
 select.addEventListener('change', renderOption);
-source.addEventListener('input', clearResult);
-optionSlot.addEventListener('change', clearResult);
+source.addEventListener('input', () => { drafts[sourceKind] = source.value; clearResult(); });
+optionSlot.addEventListener('input', clearResult);
 run.addEventListener('click', () => {
   try {
-    const result = runMcpTool(selectedTool().definition.name, argumentsFor(source.value));
+    const result = runMcpTool(selectedTool().definition.name, localArguments());
     show(result, 'Ran locally in your browser.');
   } catch (failure) {
     output.textContent = 'Tool results appear here.';
@@ -88,10 +148,10 @@ run.addEventListener('click', () => {
 remote.addEventListener('click', async () => {
   if (pending) return;
   pending = true;
-  for (const control of [select, source, remote, run, optionSlot.querySelector<HTMLInputElement | HTMLSelectElement>('#mcp-option')!]) control.disabled = true;
+  setDisabled(true);
   try {
     status.textContent = 'Connecting with a built-in sample…';
-    const init = await rpc('initialize', { protocolVersion: MCP_VERSIONS[0], capabilities: {}, clientInfo: { name: 'noaitell-inspector', version: '1.0.0' } }, 1);
+    const init = await rpc('initialize', { protocolVersion: MCP_VERSIONS[0], capabilities: {}, clientInfo: { name: 'noaitell-inspector', version: MCP_SERVER.version } }, 1);
     const protocol = init?.result?.protocolVersion;
     if (typeof protocol !== 'string') throw new Error(init?.error?.message ?? 'Endpoint did not negotiate a protocol.');
     await rpc('notifications/initialized', {}, undefined, protocol);
@@ -99,7 +159,7 @@ remote.addEventListener('click', async () => {
     const tools = listed?.result?.tools;
     const name = selectedTool().definition.name;
     if (!Array.isArray(tools) || !tools.some(tool => tool.name === name)) throw new Error('The endpoint did not list this tool.');
-    const result = await rpc('tools/call', { name, arguments: argumentsFor(sample) }, 3, protocol);
+    const result = await rpc('tools/call', { name, arguments: argumentsForSample() }, 3, protocol);
     if (result?.error || result?.result?.isError) throw new Error(result.error?.message ?? 'The remote tool returned an error.');
     if (!result?.result) throw new Error('The endpoint returned no result.');
     show(result.result.structuredContent ?? result.result.content, `Endpoint verified · ${tools.length} tools · ${protocol} · Built-in sample only.`);
@@ -108,7 +168,7 @@ remote.addEventListener('click', async () => {
     status.textContent = failure instanceof Error ? failure.message : 'Could not reach the endpoint.';
   } finally {
     pending = false;
-    for (const control of [select, source, remote, run, optionSlot.querySelector<HTMLInputElement | HTMLSelectElement>('#mcp-option')!]) control.disabled = false;
+    setDisabled(false);
   }
 });
 

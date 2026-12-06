@@ -1,3 +1,5 @@
+import { replacementChoices } from './lib/rewrite-engine';
+import { cadenceFromRhythm } from './lib/cadence-analyzer';
 import { diffWordsWithSpace } from 'diff';
 import { esc } from './escape';
 import type { auditAiTells, Tell } from './lib/ai-tell-engine';
@@ -19,22 +21,27 @@ export const auditSamples = [
 
 type Audit = ReturnType<typeof auditAiTells>;
 const stats = (value: number | undefined | null) => value == null ? '—' : +value.toFixed(2);
-export function telemetry(audit: Audit | null, id?: string) {
+export function telemetry(audit: Audit | null, id?: string, source?: string, isPreview = false) {
   const dimensions = [
     ['invisible', 'Invisible chars', audit?.counts.invisible, ''],
     ['vocabulary', 'AI clichés', audit?.counts.clichés, ''],
     ['punctuation', 'Dashes & punctuation', audit?.counts.punctuation, audit ? `${stats(audit.emDashesPer100Words)} em dashes / 100 words` : ''],
     ['structural', 'Sentence rhythm', audit?.rhythm.variance, 'Word-count variance'],
   ] as const;
+  const rhythm = audit && source ? cadenceFromRhythm(source, audit.rhythm) : null;
+  const suggestions = rhythm?.suggestions ?? [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
-    <div class="tell-score"><div><h2>AI Tell Score</h2><p>Observable writing cues and copy artifacts.</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>
+    <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>
     <div class="tell-score-track" aria-hidden="true"><span style="width:${audit?.score ?? 0}%"></span></div>
     <div class="tell-metrics">${dimensions.map(([category, label, value, sub]) => `<div class="tell-metric"><i class="tell-dot ${category}" aria-hidden="true"></i><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${stats(value)}</b></div>`).join('')}</div>
+    ${source !== undefined ? `<div class="rhythm-diagnostics"><h3>Writing Rhythm Diagnostics</h3>
+    ${suggestions.length ? `<ul>${suggestions.slice(0, 4).map(tip => `<li>${esc(tip)}</li>`).join('')}</ul>` :
+      `<p>${!rhythm ? 'Add a draft to see rhythm suggestions.' : rhythm.sentenceCount < 3 ? 'Add three or more sentences to check for repetitive rhythm.' : 'No recurring rhythm cues in this draft.'}</p>`}</div>` : ''}
     <details class="tell-formula"><summary>How the score works</summary><p>The score describes surface cues and does not estimate authorship. Add 5 points per removable invisible character (up to 25), 4 per cliché (up to 40), 1 per punctuation match plus rounded em dashes per 100 words (up to 15), and 5 per structural cue (up to 20). Uniform rhythm means at least three sentences with a word-count variance of 2 or less.</p></details>
   </aside>`;
 }
 
-const priority: Record<Tell['category'], number> = { invisible: 0, punctuation: 1, vocabulary: 2, transition: 2, chinese: 2, structural: 3 };
+const priority: Record<Tell['category'], number> = { custom: -1, invisible: 0, punctuation: 1, vocabulary: 2, transition: 2, chinese: 2, structural: 3 };
 const PREVIEW_LIMIT = 1500;
 const CHAR_LIMIT = 24_000;
 
@@ -73,10 +80,11 @@ export function annotatedText(text: string, matches: readonly Tell[], accepts: (
     ? `<p class="tell-preview-note">Showing the first ${stop.toLocaleString('en-US')} UTF-16 units. Counts cover the full text.</p>` : '');
 }
 
-export function bindTellDetails(container: HTMLElement, matches: readonly Tell[], replace: (tell: Tell) => void) {
+export function bindTellDetails(container: HTMLElement, matches: readonly Tell[], replace: (tell: Tell, choice?: string) => void, source?: string) {
   const detail = container.querySelector<HTMLElement>('[data-tell-detail]');
   const output = container.querySelector<HTMLElement>('[data-tell-text]');
   if (!detail || !output) return;
+  const actions = new Map<string, string>();
   let active: HTMLButtonElement | null = null;
   let pinned = false;
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -85,11 +93,20 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
     active?.removeAttribute('data-selected');
     active = mark;
     mark.dataset.selected = '';
+    actions.clear();
     detail.innerHTML = (mark.dataset.tell ?? '').split(',').map(Number).map(id => {
       const tell = matches[id];
-      return `<div><strong>${esc(tell.label)}</strong> <span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
-        <p>${esc(tell.reason)} ${esc(tell.suggestion)}</p>
-        ${tell.replacement === undefined ? '' : `<button type="button" data-tell-replace="${id}">${tell.replacement === '' ? 'Remove character' : tell.replacement === ' ' ? 'Use ordinary space' : /\n/.test(tell.replacement) ? 'Normalize line break' : `Use ${esc(tell.replacement)}`}</button>`}</div>`;
+      const choices = source !== undefined ? replacementChoices(tell) :
+        tell.replacement === undefined ? [] : [tell.replacement];
+      const pills = choices.map((choice, index) => {
+        actions.set(`${id}:${index}`, choice);
+        const label = choice === '' ? (tell.category === 'invisible' ? 'Remove character' : 'Remove phrase') :
+          choice === ' ' ? 'Use ordinary space' : /^\n+$/.test(choice) ? 'Normalize line break' : `Use ${esc(choice)}`;
+        return `<button type="button" data-tell-replace="${id}" data-choice="${index}">${label}</button>`;
+      });
+      return `<div><strong>${esc(tell.label)}</strong> ${tell.category === 'custom' ? '<span class="custom-badge">Custom</span> ' : ''}<span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
+        <p>${esc(tell.reason)} ${esc(source === undefined || !pills.length ? tell.suggestion : '')}</p>
+        ${pills.length ? `<div class="replacement-pills">${pills.join('')}</div>` : ''}</div>`;
     }).join('');
   };
   const target = (event: Event) => (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tell]');
@@ -121,7 +138,7 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
   };
   detail.onclick = event => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tell-replace]');
-    if (button) replace(matches[Number(button.dataset.tellReplace)]);
+    if (button) replace(matches[Number(button.dataset.tellReplace)], actions.get(`${button.dataset.tellReplace}:${button.dataset.choice}`));
   };
 }
 

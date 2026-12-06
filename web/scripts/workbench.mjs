@@ -28,7 +28,11 @@ const clients = [
 export function mcpMarkup() {
   return `<section class="mcp-grid" aria-label="MCP setup and inspector">
     <div class="instant-tool mcp-inspector" data-mcp-inspector data-clarity-mask="true">
-      <header class="instant-head"><div><h2>Tool inspector</h2><p>Test all five tools in your browser. Your draft stays on this device.</p></div></header>
+      <header class="instant-head"><div><h2>Tool inspector</h2><p>Run all nine tools locally. Test the remote connection with a built-in sample.</p></div></header>
+      <div class="mcp-group-switch" role="group" aria-label="Tool group">
+        <button type="button" data-mcp-group="audit" aria-pressed="true">Audit &amp; Inspect</button>
+        <button type="button" data-mcp-group="rewrite" aria-pressed="false">Rewrite &amp; Batch</button>
+      </div>
       <div class="mcp-inputs"><label for="mcp-tool">Tool</label><select id="mcp-tool"></select><div data-mcp-option></div>
       <label for="mcp-text">Source text</label><textarea id="mcp-text"></textarea>
       <p class="muted" data-mcp-description></p><div class="mcp-actions"><button type="button" class="primary" data-mcp-run>Run locally</button>
@@ -42,5 +46,17 @@ export function mcpMarkup() {
         <div><code>${command}</code><button type="button" data-copy-setup>Copy</button></div></details>`).join('')}
       <p role="status" data-setup-status></p>
       <p class="mcp-privacy">Remote tool calls send the supplied text to this endpoint for processing. The server runs deterministic TypeScript without an LLM or draft storage. Client trust and approval settings still apply.</p>
+      <section class="mcp-reference" aria-label="Native MCP features">
+        <h3>Native resources &amp; 5 slash prompts</h3>
+        <details open><summary>Resources</summary><ul>
+          <li><code>noaitell://lexicon/en</code></li><li><code>noaitell://lexicon/zh</code></li>
+          <li><code>noaitell://presets/style-guides</code></li><li><code>noaitell://rules/scoring</code></li>
+        </ul></details>
+        <details><summary>Slash prompts</summary><ul>
+          <li><code>audit-and-humanize</code></li><li><code>strip-ai-artifacts</code></li>
+          <li><code>clean-chinese-article</code></li><li><code>polish-executive-email</code></li>
+          <li><code>enforce-style-guide</code></li>
+        </ul></details>
+      </section>
     </section></section>`;
 }
