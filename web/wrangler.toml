@@ -13,5 +13,5 @@ WAFFO_PRODUCT_DAY = "PROD_591e3TvzJBAPVSkKzoLqgn"
 [[d1_databases]]
 binding = "PAYMENTS_DB"
 database_name = "noaitell-payments-test"
-database_id = "ca4b8479-955d-4504-8032-41f8b4837195"
+database_id = "6b9b4729-42df-427d-a8f3-36bb7dcefe7b"
 migrations_dir = "migrations"
