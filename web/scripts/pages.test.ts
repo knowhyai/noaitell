@@ -72,7 +72,7 @@ it('keeps home hierarchy, linked watermark details and preview pricing aligned',
  expect(html).toContain('U+200B U+034F U+2060 U+200B');
  expect(home.faqs.find(f=>f.answerHtml)?.answerHtml.match(/<a href=/g)).toHaveLength(5);
  expect(home.pricingCard).toContain('class="pricing-columns"');
- expect(home.pricingCard.toLowerCase()).toContain('coming soon');
+ expect(home.pricingCard.toLowerCase()).toContain('pre-launch waffo test-checkout preview mode');
  expect(home.pricingCard.match(/href=/g)).toHaveLength(1);
  for(const price of ['$4.99','$19.9','$199']) expect(home.pricingCard).toContain(price);
  expect(readFileSync(resolve(root,'dist/llms.txt'),'utf8')).toContain('https://noaitell.com/');

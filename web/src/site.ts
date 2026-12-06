@@ -61,7 +61,7 @@ document?.querySelectorAll?.<HTMLButtonElement>('[data-checkout-plan]')?.forEach
   button.addEventListener('click', async () => {
     const message = document.querySelector<HTMLElement>('[data-checkout-status]');
     button.disabled = true;
-    if (message) message.textContent = 'Opening checkout…';
+    if (message) message.textContent = 'Opening Waffo test checkout…';
     try {
       window.location.href = await startCheckout(button.dataset.checkoutPlan!);
     } catch (error) {
