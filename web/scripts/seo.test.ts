@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 const root = resolve(import.meta.dirname, '..');
 const dist = resolve(root, 'dist');
 const ORIGIN = 'https://noaitell.com';
-const ROUTES = ['/', '/ai-tell-checker/', '/ai-text-watermark-remover/', '/ai-watermark-checker/', '/chatgpt-watermark/', '/claude-watermark/', '/gemini-ai-watermark/', '/grok-watermark/', '/invisible-character-remover/', '/markdown-cleaner/', '/mcp/', '/pricing/', '/privacy/', '/refund/', '/remove-ai-watermark-from-text/', '/remove-em-dashes/', '/synthid-detector/', '/terms/', '/textgrain/'];
+const ROUTES = ['/', '/ai-tell-checker/', '/ai-text-watermark-remover/', '/ai-watermark-checker/', '/chatgpt-watermark/', '/claude-watermark/', '/gemini-ai-watermark/', '/grok-watermark/', '/invisible-character-remover/', '/markdown-cleaner/', '/mcp/', '/png-prompt-viewer/', '/pricing/', '/privacy/', '/refund/', '/remove-ai-metadata/', '/remove-ai-watermark-from-text/', '/remove-c2pa/', '/remove-em-dashes/', '/synthid-detector/', '/terms/', '/textgrain/'];
 /** A canonical route: slash-separated lower-case words, each followed by a slash. */
 const CANONICAL_PATH = /^\/(?:[a-z0-9-]+\/)*$/;
 
@@ -29,7 +29,7 @@ const htmlFiles = walk(dist).filter(file => file.endsWith('.html'));
 const pages = htmlFiles.filter(file => !file.endsWith('404.html'));
 const textFiles = walk(dist).filter(file => /\.(html|xml|txt|json|svg)$/.test(file) || !extname(file));
 
-it('builds the 19 canonical routes and a 404 page', () => {
+it('builds the 22 canonical routes and a 404 page', () => {
   expect(pages.map(routeOf).sort()).toEqual([...ROUTES].sort());
   expect(htmlFiles.map(routeOf)).toContain('/404.html');
 });
@@ -95,7 +95,7 @@ it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: ships
   }
   // Every page that embeds the cleaner describes it as software; the policy and pricing pages do not.
   const application = schemas.filter(s => s['@type'] === 'SoftwareApplication');
-  if (html.includes('id="app"')) {
+  if (html.includes('id="app"') || html.includes('data-image-studio')) {
     expect(application).toHaveLength(1);
     for (const key of ['name', 'url', 'applicationCategory', 'operatingSystem', 'browserRequirements', 'description']) expect(application[0][key], key).toBeTruthy();
     expect(application[0].url).toBe(ORIGIN + routeOf(file));
@@ -107,7 +107,7 @@ it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: ships
   const faq = schemas.filter(s => s['@type'] === 'FAQPage');
   const visible = [...html.matchAll(/<details class="faq-card"><summary>(.*?)<span class="faq-icon"/gs)].map(m => unescape(m[1]!));
   // Pages with content to describe carry structured data; a policy page without FAQs may carry none.
-  expect(schemas.length > 0 || (!visible.length && !html.includes('id="app"'))).toBe(true);
+  expect(schemas.length > 0 || (!visible.length && !(html.includes('id="app"') || html.includes('data-image-studio')))).toBe(true);
   if (visible.length) {
     expect(faq).toHaveLength(1);
     expect(faq[0].mainEntity).toHaveLength(visible.length);
@@ -125,4 +125,16 @@ it('keeps the 404 page out of the index and pointing home', () => {
   expect(html).toContain('<meta name="robots" content="noindex">');
   expect(links(html)).toEqual(['/favicon.svg', '/']);
   expect(read(resolve(dist, 'favicon.svg'))).toContain('<svg');
+});
+
+it('keeps image routes free of the site ads bootstrap and blocks network connections', () => {
+  for (const route of ['remove-ai-metadata', 'png-prompt-viewer', 'remove-c2pa']) {
+    const html = read(resolve(dist, route, 'index.html'));
+    expect(html).toContain('data-image-studio');
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("connect-src &#39;none&#39;");
+    expect(html).not.toMatch(/<script[^>]*src="[^"]*\/site-[^"]+\.js"/);
+    expect(html).toContain('does not remove pixel-level watermarks such as Google SynthID');
+  }
+  for (const file of textFiles) expect(read(file), name(file)).not.toMatch(/uidesignmd\.com|pixelartvfx\.com/i);
 });

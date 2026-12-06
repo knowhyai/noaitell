@@ -1,11 +1,41 @@
 import { defineConfig } from 'vitest/config';
-import { loadEnv } from 'vite';
+import { loadEnv, type HtmlTagDescriptor } from 'vite';
 import { analyticsTags } from './scripts/analytics.mjs';
+import { imageTool } from './scripts/image-workbench.mjs';
 import { resolve } from 'node:path';
 import { pages, generatePages, root, localePagePath } from './scripts/pages.mjs';
 generatePages();
 export default defineConfig(({ mode }) => ({
-  plugins: [{ name: 'optional-analytics', transformIndexHtml() { return analyticsTags(loadEnv(mode, root, 'VITE_')).map(tag => ({ ...tag, injectTo: 'head' as const })); } }],
+  plugins: [{
+    name: 'page-privacy-and-analytics',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, context) {
+        const env = loadEnv(mode, root, 'VITE_');
+        const image = imageTool(context.path.split('/').filter(Boolean)[0]);
+        const tags: HtmlTagDescriptor[] = analyticsTags(image ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
+          .map(tag => ({ ...tag, injectTo: 'head' as const }));
+        if (!image) return { html, tags };
+
+        // Keep the existing entry/asset graph stable for the protected pages, but
+        // leave the shared site's analytics and ads bootstrap off image routes.
+        const siteChunk = context.bundle && Object.values(context.bundle).find(chunk =>
+          chunk.type === 'chunk' && chunk.moduleIds.includes(resolve(root, 'src/site.ts')));
+        html = html.replace(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g, (tag, source: string) => {
+          const path = source.split('?')[0];
+          return path === '/src/site.ts' || path === `/${siteChunk?.fileName}` ? '' : tag;
+        });
+
+        if (context.bundle) {
+          tags.unshift({ tag: 'meta', attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: "connect-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' blob:; object-src 'none'; form-action 'none'; base-uri 'none'",
+          }, injectTo: 'head-prepend' });
+        }
+        return { html, tags };
+      },
+    },
+  }],
   // DOM suites and the large golden corpus share this machine with other worktrees.
   // Bound concurrency rather than relaxing timeouts or performance assertions.
   test: { globalSetup: [resolve(root, 'scripts/test-setup.mjs')], maxWorkers: 2, minWorkers: 1 },

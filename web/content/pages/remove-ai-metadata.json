@@ -1,0 +1,25 @@
+{
+  "slug": "remove-ai-metadata",
+  "title": "AI Image Metadata & C2PA Stripper | NoAITell",
+  "h1": "AI Image Metadata & C2PA Stripper",
+  "description": "Inspect prompts, Content Credentials and camera metadata in PNG, JPEG and WebP. Choose what to remove and download lossless copies.",
+  "body": "<section><h2>Choose which metadata to remove</h2><p><strong>AI &amp; C2PA Only</strong> removes generation prompts and workflows, embedded Content Credentials, AI-related XMP and JPEG comments. Standard camera EXIF and ICC profiles stay with the image.</p><p><strong>GPS Only</strong> erases EXIF GPS fields while preserving readable camera fields. It may discard an unreadable EXIF block to avoid carrying hidden location data forward. Location written in captions, other tags or the image itself can remain.</p><p><strong>All Metadata</strong> removes EXIF, XMP, IPTC, Content Credentials, PNG text and JPEG comments. Keep ICC enabled to preserve the embedded color profile. Removing EXIF may change how apps display rotation.</p></section>",
+  "faqs": [
+    {
+      "question": "Will the image be recompressed?",
+      "answer": "No. The tool copies the original compressed pixel data and preserves the encoded dimensions. A full scrub can remove the EXIF orientation tag, which can change the displayed rotation."
+    },
+    {
+      "question": "What do the badges mean?",
+      "answer": "They report the metadata found in your file. Prompts and AI source tags are editable, and C2PA detection does not verify digital signatures or determine authorship."
+    },
+    {
+      "question": "Are my images uploaded?",
+      "answer": "The tool reads and edits image files in your browser. Downloads and batch ZIP files are assembled on your device."
+    },
+    {
+      "question": "Does this remove Google SynthID?",
+      "answer": "No. Google SynthID and other pixel-level imperceptible watermarks are encoded in the image pixels. This tool only edits metadata and leaves the compressed image data intact."
+    }
+  ]
+}

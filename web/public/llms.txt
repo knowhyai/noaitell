@@ -15,6 +15,12 @@ NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI form
 - **Honest scope**: Counts represent rule matches, not AI authorship probability. NoAITell does not verify authorship or remove statistical watermarks (such as OpenAI textGrain, Claude text watermarking, SynthID Text, or Grok API watermarking).
 - **Chrome extension & CLI skill**: The open-source repository also includes a local Chrome extension popup and local CLI skill reusing the same detection/cleaning engine.
 
+## Image metadata tools
+
+- [Image Metadata Stripper](https://noaitell.com/remove-ai-metadata/): Inspect and scrub PNG, JPEG and WebP metadata locally with no pixel recompression.
+- [PNG Prompt Viewer](https://noaitell.com/png-prompt-viewer/): Read and copy Stable Diffusion parameters and ComfyUI workflows.
+- [C2PA Checker & Remover](https://noaitell.com/remove-c2pa/): Find and remove embedded Content Credentials and AI metadata. Pixel-level watermarks such as SynthID remain.
+
 ## Key Pages
 
 - [AI Text Cleaner (Homepage)](https://noaitell.com/): Interactive local cleaner and writing-pattern inspector.

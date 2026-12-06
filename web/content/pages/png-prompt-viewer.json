@@ -1,0 +1,21 @@
+{
+  "slug": "png-prompt-viewer",
+  "title": "PNG Prompt & ComfyUI Workflow Viewer | NoAITell",
+  "h1": "PNG Prompt & ComfyUI Workflow Viewer",
+  "description": "Read Stable Diffusion parameters and ComfyUI workflows from PNG metadata. Copy a prompt or download a clean PNG.",
+  "body": "<section><h2>Where PNG prompts are stored</h2><p>Automatic1111 often stores its positive prompt, negative prompt, seed and sampler as a parameters entry. ComfyUI typically embeds the execution graph as prompt JSON and the editable node graph as workflow JSON. The inspector reads tEXt, zTXt and iTXt, including compressed text.</p><p>Use the copy controls to reuse a prompt or graph. Strip Prompt &amp; Download Clean PNG applies the AI &amp; C2PA scrub and preserves the original IDAT bytes.</p></section>",
+  "faqs": [
+    {
+      "question": "Why is my PNG prompt missing?",
+      "answer": "Some generators export PNGs without a prompt. Editors and social platforms can remove generation metadata when saving a copy. Open the original export if you have it."
+    },
+    {
+      "question": "Are my images uploaded?",
+      "answer": "The tool reads and edits image files in your browser. Downloads and batch ZIP files are assembled on your device."
+    },
+    {
+      "question": "Does this remove Google SynthID?",
+      "answer": "No. Google SynthID and other pixel-level imperceptible watermarks are encoded in the image pixels. This tool only edits metadata and leaves the compressed image data intact."
+    }
+  ]
+}
