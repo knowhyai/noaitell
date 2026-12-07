@@ -32,7 +32,7 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
   ] as const;
   const naturalness = audit?.naturalness ?? summarizeNaturalness({ directness: 0, rhythm: 0, specificity: 0, structure: 0, cleanliness: 0 }, false);
   const preset = registerPresets[audit?.register ?? 'general'];
-  const rhythm = audit && source ? cadenceFromRhythm(source, audit.rhythm, audit.language) : null;
+  const rhythm = audit && source ? cadenceFromRhythm(source, audit.rhythm, audit.language, audit.register) : null;
   const suggestions = rhythm?.suggestions ?? [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
     <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>

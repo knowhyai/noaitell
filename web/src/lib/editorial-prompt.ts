@@ -1,15 +1,43 @@
 import type { auditWriting } from './rewrite-engine';
 import { registerPresets, structureById, type StructuralId } from './editorial-rules';
+import { extractVoiceFingerprint, type VoiceFingerprint } from './voice-fingerprint';
 
 type Audit = ReturnType<typeof auditWriting> | ReturnType<typeof import('./ai-tell-engine').auditAiTells>;
 
-export function buildEditorialPrompt(text: string, audit: Audit, options: { language?: 'en' | 'zh' } = {}) {
+function voiceAnchor(voice: VoiceFingerprint, zh: boolean, sourceLanguage: 'en' | 'zh') {
+  const [min, max] = voice.sentenceLengthRange;
+  const short = Math.round(100 * voice.shortSentenceRatio);
+  const dashes = voice.dashesPer100Units.toFixed(1);
+  const zhUnit = voice.unit === 'words' ? '词' : '字';
+  const shortLimit = voice.unit === 'words' ? 10 : 18;
+  if (zh) return [
+    '作者文风锚点（Voice Anchor）',
+    `典型句长 ${min}–${max} ${zhUnit}，约 ${short}% 为短句（≤${shortLimit} ${zhUnit}），每百${zhUnit}约用 ${dashes} 次破折号。`,
+    `样本${voice.conversational ? '可见口语线索' : '未见明显口语线索'}，${voice.firstPerson ? '使用第一人称' : '未见明显第一人称'}。保留原稿叙述视角。`,
+    ...(voice.language !== sourceLanguage ? ['样本与原稿语言不同。参考长短句的节奏，按原稿语言调整句长。'] : []),
+    '两轮都只参考这些节奏、语气和标点习惯。不得照抄样本内容或措辞。',
+  ].join('\n');
+  return [
+    'Voice Anchor',
+    `Aim for ${min}–${max} ${voice.unit} per typical sentence, about ${short}% short sentences (≤${shortLimit} ${voice.unit}), and about ${dashes} dashes per 100 ${voice.unit}.`,
+    `The sample ${voice.conversational ? 'uses conversational markers' : 'has few obvious conversational markers'} and ${voice.firstPerson ? 'uses first person' : 'has few obvious first-person markers'}. Preserve the draft’s point of view.`,
+    ...(voice.language !== sourceLanguage ? ['The sample uses a different language. Adapt the rhythm to the draft’s language.'] : []),
+    'Use these rhythm, tone, and punctuation cues in both passes. Do not copy wording or content from the sample.',
+  ].join('\n');
+}
+
+export { extractVoiceFingerprint } from './voice-fingerprint';
+
+export function buildEditorialPrompt(text: string, audit: Audit,
+  options: { language?: 'en' | 'zh'; voiceSample?: string; voiceFingerprint?: VoiceFingerprint | null } = {}) {
   const zh = (options.language ?? audit.language) === 'zh';
+  const voice = options.voiceFingerprint ?? (options.voiceSample ? extractVoiceFingerprint(options.voiceSample) : null);
+  const anchor = voice ? [voiceAnchor(voice, zh, audit.language)] : [];
   const preset = registerPresets[audit.register];
-  const groups = new Map<string, { evidence: string; guidance: string; lines: Set<number> }>();
+  const groups = new Map<string, { guidance: string; excerpts: { line: number; evidence: string }[]; total: number }>();
   for (const match of audit.matches) {
-    if (match.coveredBy || (match.category === 'invisible' && match.replacement === undefined)) continue;
-    const evidence = match.codePoint ?? match.text.trim().slice(0, 90);
+    if ((match.coveredBy && match.coveredBy !== match.ruleId) || (match.category === 'invisible' && match.replacement === undefined)) continue;
+    const evidence = match.codePoint ?? match.text;
     const key = match.category === 'structural' ? match.ruleId! : `${match.category}:${evidence.toLowerCase()}`;
     const rule = match.category === 'structural' ? structureById[match.ruleId as StructuralId] : undefined;
     const guidance = zh
@@ -20,13 +48,17 @@ export function buildEditorialPrompt(text: string, audit: Audit, options: { lang
       : rule?.locale === 'zh' || match.category === 'chinese'
         ? 'Use the surrounding context to state the claim or action in plain Chinese.'
         : match.suggestion;
-    if (!groups.has(key)) groups.set(key, { evidence, guidance, lines: new Set() });
-    groups.get(key)!.lines.add(match.line);
+    const group = groups.get(key) ?? { guidance, excerpts: [], total: 0 };
+    if (group.excerpts.length < 3) group.excerpts.push({ line: match.line, evidence });
+    group.total++;
+    groups.set(key, group);
   }
-  const hints = [...groups.values()].slice(0, 16).map(({ evidence, guidance, lines }) => {
-    const positions = [...lines].slice(0, 5).join(', ');
-    return zh ? `- 第 ${positions} 行 ${JSON.stringify(evidence)}。 ${guidance}`
-      : `- Line ${positions}: ${JSON.stringify(evidence)}. ${guidance}`;
+  const hints = [...groups.values()].slice(0, 16).map(({ excerpts, guidance, total }) => {
+    const evidence = excerpts.map(({ line, evidence }) => zh ? `- 第 ${line} 行 ${JSON.stringify(evidence)}。`
+      : `- Line ${line}: ${JSON.stringify(evidence)}.`);
+    const remaining = total - excerpts.length;
+    if (remaining) evidence.push(zh ? `  +${remaining} 处` : `  +${remaining} more`);
+    return [...evidence, `  ${guidance}`].join('\n');
   });
   const weak = audit.naturalness.filter(item => item.score !== null && item.score < 100)
     .sort((a, b) => a.score! - b.score!).slice(0, 3)
@@ -38,6 +70,7 @@ export function buildEditorialPrompt(text: string, audit: Audit, options: { lang
   const parts = zh ? [
     `两轮自然文风精修（Two-Pass Editorial Rewrite） · ${preset.label}`,
     preset.zh,
+    ...anchor,
     '第一轮 · 只修改下列线索中确实有碍阅读的表达。保留作者声音、原有语言和观点。禁止编造事实、案例、引文或数据。保留精确术语，并逐字保留代码块、行内代码、链接、引用和引文。',
     hints.length ? hints.join('\n') : '当前稿件没有可定位的规则线索。可直接保留原稿。',
     ...more,
@@ -48,6 +81,7 @@ export function buildEditorialPrompt(text: string, audit: Audit, options: { lang
   ] : [
     `Two-Pass Editorial Rewrite · ${preset.label}`,
     preset.en,
+    ...anchor,
     'Pass 1 — Edit the observed cues below where they impair the writing. Keep the author’s voice, language and intent. Do not invent facts, examples, quotations or data. Preserve exact terminology. Keep code blocks, inline code, links, citations and quoted text verbatim.',
     hints.length ? hints.join('\n') : 'The current draft has no targetable rule matches. Keep it as written unless clarity requires an edit.',
     ...more,

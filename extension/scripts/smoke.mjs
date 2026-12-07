@@ -88,6 +88,15 @@ for (const register of ['general', 'technical', 'editorial', 'social']) {
 assert.ok(readFileSync(new URL('../popup.js', import.meta.url), 'utf8').includes('zh-steps'));
 checks++;
 
+const patch = 'diff --git a/counter.js b/counter.js\n--- a/counter.js\n+++ b/counter.js\n@@ -0,0 +1,2 @@\n+// Increment counter\n+counter++;';
+const codeAudit = ext.auditWriting(patch, 'auto', [], 'technical');
+assert.deepEqual(codeAudit, web.auditWriting(patch, 'auto', [], 'technical'));
+assert.equal(codeAudit.matches[0].ruleId, 'redundant-narrator-comment');
+const voiceSample = 'I’ll wait. We checked the pump for nine minutes.';
+assert.deepEqual(ext.extractVoiceFingerprint(voiceSample), web.extractVoiceFingerprint(voiceSample));
+assert.match(ext.buildEditorialPrompt(patch, codeAudit, { voiceSample }), /Voice Anchor/);
+checks += 4;
+
 // 3. 零命中边界:文案必须精确为「未发现当前规则覆盖的问题」,且该字符串存在于打包产物中。
 const zero = web.analyze(samples.at(-1));
 assert.equal(zero.findings.length, 0, '零命中样本文本不应产生命中');

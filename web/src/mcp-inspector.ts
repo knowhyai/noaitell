@@ -34,6 +34,7 @@ const labels: Record<string, string> = {
   locale: 'Language', register: 'Register', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
   customRules: 'Custom rules (JSON, optional)', rules: 'Style rules (JSON)', caseSensitive: 'Case sensitive',
   normalizeQuotes: 'Normalize quotes', keepParagraphs: 'Keep paragraphs', tone: 'Tone', replacement: 'Replacement',
+  voiceSample: 'Writing sample (optional)',
 };
 
 function renderOption() {
@@ -53,17 +54,21 @@ function renderOption() {
       control.checked = schema.default ?? false;
       label.className = 'check-option';
       label.prepend(control, ' ');
-    } else if (schema.type === 'string') {
+    } else if (schema.type === 'string' && schema.enum) {
       const field = document.createElement('select');
-      schema.enum?.forEach(value => field.add(new Option(value.replaceAll('-', ' '), value)));
+      schema.enum.forEach(value => field.add(new Option(value.replaceAll('-', ' '), value)));
       field.value = schema.default ?? '';
       control = field;
     } else {
       const field = document.createElement('textarea');
       field.rows = 3;
       field.spellcheck = false;
-      field.placeholder = JSON.stringify(sampleRules);
-      if (name === 'rules') field.value = JSON.stringify(sampleRules);
+      if (schema.type === 'string') {
+        if (schema.maxLength) field.maxLength = schema.maxLength;
+      } else {
+        field.placeholder = JSON.stringify(sampleRules);
+        if (name === 'rules') field.value = JSON.stringify(sampleRules);
+      }
       control = field;
     }
     control.id = `mcp-option-${name}`;
@@ -88,12 +93,13 @@ function argumentsForSample() {
 }
 
 function localArguments() {
+  const { properties } = selectedTool().definition.inputSchema;
   const args: Record<string, unknown> = sourceKind === 'documents' ?
     { documents: parseJson(source.value, 'Documents') } : { text: source.value };
   for (const control of optionSlot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-argument]')) {
     const name = control.dataset.argument!;
     if (control instanceof HTMLTextAreaElement) {
-      if (control.value.trim()) args[name] = parseJson(control.value, labels[name]);
+      if (control.value.trim()) args[name] = properties[name].type === 'string' ? control.value : parseJson(control.value, labels[name]);
     } else {
       args[name] = control instanceof HTMLInputElement ? control.checked : control.value;
     }

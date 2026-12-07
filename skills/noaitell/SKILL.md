@@ -82,10 +82,13 @@ node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial --prompt
 
 ### Voice Matching
 
-Use an approved sample from the same genre when the user provides one.
-Audit the sample separately and compare sentence starts, average sentence
-length, transitions, technical terms and how the author introduces caveats.
-Match relevant traits while preserving the draft's facts and intent.
+Use an approved English or Chinese sample from the same genre when the user
+provides one. The CLI measures sentence lengths, short sentences, dash use,
+and voice markers locally. The prompt includes only these style traits.
+
+```sh
+node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial --prompt --voice-sample my-writing.txt
+```
 
 ### Review a local PR and README
 
@@ -94,7 +97,7 @@ local `main`, the following reviews committed changes since the merge base.
 
 ```sh
 git diff --no-ext-diff --stat main...HEAD
-git diff --no-ext-diff main...HEAD -- README.md | node "<skill_dir>/noaitell.mjs" audit - --register technical
+git diff --no-ext-diff main...HEAD | node "<skill_dir>/noaitell.mjs" audit - --register technical
 node "<skill_dir>/noaitell.mjs" audit pr-description.md --register technical
 ```
 

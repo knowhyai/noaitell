@@ -1,4 +1,4 @@
-import { chinese, expandedChinese, expandedVocabulary, transitions, vocabulary } from './tell-lexicon';
+import { chinese, chineseReviewPhrases, expandedChinese, expandedVocabulary, transitions, vocabulary } from './tell-lexicon';
 
 export const registers = ['general', 'technical', 'editorial', 'social'] as const;
 export type Register = typeof registers[number];
@@ -28,12 +28,12 @@ function phrasePattern(phrases: readonly string[], bounded: boolean): RegExp {
 const lexicon = [
   { id: 'lexical-vocabulary', category: 'vocabulary', pattern: phrasePattern(vocabulary, true), reason: 'This stock word can blur the specific action or outcome.', suggestion: 'Name the action, result, or thing in plain language.' },
   { id: 'lexical-transition', category: 'transition', pattern: phrasePattern(transitions, true), reason: 'This lead-in often delays the point or repeats a transition.', suggestion: 'Start with the next claim or state how it follows from the previous sentence.' },
-  { id: 'lexical-chinese', category: 'chinese', pattern: phrasePattern(chinese, false), reason: '这种套语容易让文字像模板，掩盖实际动作或结果。', suggestion: '写明谁做了什么、改变了什么，或直接写出结论。' },
+  { id: 'lexical-chinese', category: 'chinese', pattern: phrasePattern([...chinese, ...chineseReviewPhrases], false), reason: '这种套语容易让文字像模板，掩盖实际动作或结果。', suggestion: '写明谁做了什么、改变了什么，或直接写出结论。' },
 ] as const;
 const expandedLexicon = [
   { ...lexicon[0], pattern: phrasePattern(expandedVocabulary, true) },
   lexicon[1],
-  { ...lexicon[2], pattern: phrasePattern(expandedChinese, false) },
+  { ...lexicon[2], pattern: phrasePattern([...expandedChinese, ...chineseReviewPhrases], false) },
 ];
 
 interface StructuralRule {
@@ -45,12 +45,14 @@ interface StructuralRule {
   reason: string;
   suggestion: string;
   guidanceZh?: string;
+  registers?: readonly Register[];
+  priority?: number;
 }
 
 // Reuse the existing terminology list. A list of three arbitrary four-character
 // phrases can be a legitimate set of steps or names and is insufficient evidence.
 const fourCharacters = [
-  ...chinese.filter(phrase => /^\p{Script=Han}{4}$/u.test(phrase)),
+  ...[...chinese, ...chineseReviewPhrases].filter(phrase => /^\p{Script=Han}{4}$/u.test(phrase)),
   '高效协同', '深度赋能', '精准发力', '价值共创', '全面赋能', '多元协同', '持续优化', '系统推进',
 ].join('|');
 const genericModifiers = 'clear|concise|compelling|effective|efficient|engaging|impactful|innovative|scalable|seamless|simple|strong|sustainable|faster|smarter|better';
@@ -107,7 +109,7 @@ export const structuralRules = [
     label: '本质宣称壳', reason: '强调某个说法很根本，无法代替对原因的说明。',
     suggestion: '写清实际原因或机制，以及原文中能支撑它的事实。' },
   { id: 'zh-engagement', locale: 'zh', weight: 'engagement',
-    pattern: /(?:你(?:觉得呢|怎么看|有什么看法)[？?][ \t]*(?:欢迎在评论区|留言告诉我)|(?:欢迎在评论区|留言告诉我))[^。！？；\r\n]{0,35}[。！？]?\s*$/gu,
+    pattern: /(?:(?:你[^。！？；!?\r\n]{1,64}|[^。！？；!?\r\n]{0,55}(?:吗|呢))[？?][\s“”「」]*(?:(?:欢迎|可以|不妨|来)?[ \t]*(?:在)?(?:评论区|留言区|评论里|留言里)(?:[ \t]*[，,])?|(?:留言)?(?:告诉我|聊聊|说说))|欢迎在(?:评论区|留言区)|留言告诉我)[^。！？；!?\r\n]{0,55}[。！？!?]?[”’」』]?[\s]*$/gu,
     label: '强行互动结尾壳', reason: '套用互动语容易冲淡真正需要读者回应的问题。',
     suggestion: '删去空泛的互动邀请。有真实问题时，说明希望读者回应什么。' },
   { id: 'zh-four-character-stack', locale: 'zh', weight: 'structure', pattern: fourCharacterStack,
@@ -124,9 +126,38 @@ export const structuralRules = [
   { id: 'dense-dashes', weight: 'cadence',
     label: 'Dense em dashes', reason: 'Frequent em dashes can make interruptions predictable.',
     suggestion: 'Review recurring dash interruptions and keep those that clarify the sentence.', guidanceZh: '检查重复的破折号，只保留有助于理解的停顿。' },
+  { id: 'zh-dense-dashes', locale: 'zh', weight: 'cadence',
+    label: '中文破折号过密', reason: '一小段文字里反复用破折号打断句子。',
+    suggestion: '检查重复的破折号，只保留有助于理解的停顿。' },
   { id: 'uniform-rhythm', weight: 'cadence',
     label: 'Uniform sentence rhythm', reason: 'This passage uses sentences of very similar lengths.',
     suggestion: 'Split one long idea or join two related short sentences where it helps the meaning.', guidanceZh: '在不损失意思的前提下，调整同长句式。' },
+  { id: 'en-false-agency', locale: 'en', weight: 'structure', priority: 1, registers: ['general', 'editorial', 'social'],
+    pattern: /\b(?:this|the|our) (?:approach|framework|solution|strategy|initiative|methodology|architecture|mechanism)[ \t]+(?:(?:seamlessly|effectively|fundamentally|directly)[ \t]+)?(?:empowers?|(?:seamlessly[ \t]+enables?)|(?:enables?|allows?)[ \t]+(?:teams?|users?|organizations?|people)[ \t]+to[ \t]+(?:effortlessly|seamlessly)\b|(?:effectively|fundamentally)[ \t]+drives?)\b/gi,
+    label: 'False agency', reason: 'An abstract subject claims to act while leaving the executor or action unclear.',
+    suggestion: 'Name the person, team, or component that performs the action and say what they do.', guidanceZh: '点明真实执行者（人、团队或组件），用具体动词写出动作。' },
+  { id: 'zh-false-agency', locale: 'zh', weight: 'structure', priority: 1, registers: ['general', 'editorial', 'social'],
+    pattern: /(?:该|本|这一?|此)(?:方案|机制|架构|框架|策略|举措|模式|路径)(?:(?:全面|有效|深度|精准|持续|有力|全方位)(?:地)?(?:赋能|助力|驱动|引领)|赋能)/gu,
+    label: '虚假主语', reason: '抽象主语掩盖了实际执行者和具体动作。',
+    suggestion: '点明真实执行者（人、团队或组件），用具体动词写出动作。' },
+  { id: 'en-nominalization', locale: 'en', weight: 'structure', priority: 1, registers: ['general', 'editorial', 'social'],
+    pattern: /\b(?:(?:conduct(?:s|ed|ing)?|perform(?:s|ed|ing)?)[ \t]+(?:an?|the)[ \t]+(?:(?:comprehensive|thorough|systematic|detailed|in-depth)[ \t]+)?(?:evaluation|assessment|analysis)[ \t]+of|(?:make[sd]?|made|making)[ \t]+(?:an?|the)[ \t]+optimization[ \t]+to|facilitat(?:e[sd]?|ing)[ \t]+the[ \t]+implementation[ \t]+of)\b/gi,
+    label: 'Nominalization', reason: 'A light verb and abstract noun package an action that can be stated directly.',
+    suggestion: 'Use the specific verb, such as evaluate, assess, analyze, optimize, or implement. Keep any distinction that matters.', guidanceZh: '用直接动词写明动作，例如评估、分析、优化或实施，并保留有意义的区别。' },
+  { id: 'zh-nominalization', locale: 'zh', weight: 'structure', priority: 1, registers: ['general', 'editorial', 'social'],
+    pattern: /(?:进行|开展|实施)(?:全面(?:深入)?|系统性?|深入|综合|细致|专项)(?:的)?(?:优化评估|梳理分析|分析梳理|分析研判|评估|分析|梳理|优化)|实现(?:高效率|高效)(?:的)?(?:落地推进|推进落地)/gu,
+    label: '名词化僵化', reason: '虚动词和抽象名词拉长了一个可以直接表述的动作。',
+    suggestion: '删去空泛的包装，直接写明要评估、分析、优化或实施什么。' },
+  { id: 'pr-claims', weight: 'structure', priority: 1, registers: ['technical'],
+    pattern: /\b(?:(?:this|the)[ \t]+(?:PR|pull request|change)[ \t]+(?:implements?|introduces?|delivers?|provides?)[ \t]+(?:a|an)[ \t]+(?:(?:comprehensive|robust|scalable|seamless|innovative)(?:,[ \t]*|[ \t]+)(?:and[ \t]+)?){2,4}(?:solution|implementation|approach|framework)|seamlessly[ \t]+integrates?[ \t]+with[ \t]+(?:the[ \t]+)?existing[ \t]+architecture)\b/gi,
+    label: 'Unsupported PR claim', reason: 'The description makes a broad claim without naming a change or giving evidence.',
+    suggestion: 'Describe the change, its reason, and how it was verified. Keep claims the source supports.', guidanceZh: '写明实际改动、原因和验证方式，只保留有依据的结论。' },
+  { id: 'redundant-narrator-comment', weight: 'structure', priority: 1,
+    label: 'Redundant narrator comment', reason: 'The comment states the same operation as the next line of code.',
+    suggestion: 'Review this comment. Keep it if it explains intent, a constraint, or an edge case.', guidanceZh: '检查该注释，仅保留能说明意图、约束或边界情况的内容。' },
+  { id: 'decorative-emoji-headings', weight: 'structure', priority: 1,
+    label: 'Decorative emoji headings', reason: 'Three or more headings in this document start with decorative emoji.',
+    suggestion: 'Use headings that help readers scan the document. Keep emoji where they carry meaning.', guidanceZh: '用标题帮助读者浏览，只保留传递实际含义的 Emoji。' },
 ] as const satisfies readonly StructuralRule[];
 
 export type StructuralId = typeof structuralRules[number]['id'];

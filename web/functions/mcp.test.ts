@@ -51,6 +51,47 @@ it('lists ten read-only tools with optional register and compatible original arg
     expect(tool.inputSchema.required).toEqual(['text']);
     expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 3 : 2);
   }
+  expect(result.tools.find((tool: { name: string }) => tool.name === 'build_editorial_prompt').inputSchema.properties.voiceSample)
+    .toMatchObject({ type: 'string', maxLength: 12_000 });
+});
+
+it('uses the optional voice sample through HTTP and shares the technical review gates', async () => {
+  const text = '// Increment counter\ncounter++;\n\nThis PR implements a comprehensive, robust, and scalable solution.';
+  const voiceSample = 'I’ll wait. Our red pump ran for six minutes during the test.';
+  const call = async (name: string, options = {}) => (await (await post(request('tools/call', { name,
+    arguments: { text, register: 'technical', ...options } }), recent)).json()).result;
+  const audit = (await call('audit_ai_tells')).structuredContent;
+  expect(audit.matches.map((match: { ruleId: string }) => match.ruleId)).toEqual(expect.arrayContaining(['redundant-narrator-comment', 'pr-claims']));
+  const { prompt } = (await call('build_editorial_prompt', { voiceSample })).structuredContent;
+  expect(prompt).toContain('Voice Anchor');
+  expect(prompt).toContain('Pass 2');
+  expect(prompt).not.toContain(voiceSample);
+  expect((await call('build_editorial_prompt')).structuredContent.prompt).not.toContain('Voice Anchor');
+  expect((await call('build_editorial_prompt', { voiceSample: 7 })).isError).toBe(true);
+  expect((await call('build_editorial_prompt', { voiceSample: 'a'.repeat(12_001) })).isError).toBe(true);
+});
+
+it('handles the Chinese editorial regression cases through the MCP endpoint', async () => {
+  const text = ['1. 我们读过 v1.0 的记录。', '2. 组长说：“再核查一下 3.114。”随后抄写了结果——一切正常。',
+    '| 版本 | 结果 |', '| --- | --- |', '不是速度，而是稳定。', '并非口号，而是记录。', '这不是标题，而是正文。',
+    '并非广告，而是说明。', '换句话说，数据已经确认。遇到过类似问题吗？评论区聊聊你的看法！'].join('\n');
+  const call = async (name: string, args: Record<string, unknown>) =>
+    (await (await post(request('tools/call', { name, arguments: { locale: 'zh', ...args } }), recent)).json()).result.structuredContent;
+  const audit = await call('audit_ai_tells', { text });
+  expect(audit.counts).toMatchObject({ emDashes: 1, punctuation: 0 });
+  expect(audit.rhythm.sentenceLengths).not.toContain(1);
+  expect(audit.matches.map((match: { text: string }) => match.text)).toEqual(expect.arrayContaining([
+    '换句话说', '遇到过类似问题吗？评论区聊聊你的看法！',
+  ]));
+  const rewritten = await call('rewrite_ai_tells', { text });
+  expect(rewritten.cleanedText).toContain('“再核查一下 3.114。”随后抄写了结果——一切正常。');
+  const batch = await call('batch_audit_documents', { documents: [{ name: 'test', text: text + '\u200B' }] });
+  expect(batch.documents[0].actionItems.length).toBeGreaterThan(0);
+  for (const action of batch.documents[0].actionItems) expect(action).toMatch(/^\p{Script=Han}/u);
+  const prompt = (await call('build_editorial_prompt', { text })).prompt.split('原稿（JSON 字符串）')[0];
+  expect(prompt).toContain('第 5 行 "不是速度，而是稳定"');
+  expect(prompt).toContain('第 6 行 "并非口号，而是记录"');
+  expect(prompt).toContain('+1 处');
 });
 
 it('applies the requested register to the HTTP audit and prompt and rejects unknown registers', async () => {
