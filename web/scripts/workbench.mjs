@@ -28,7 +28,7 @@ const clients = [
 export function mcpMarkup() {
   return `<section class="mcp-grid" aria-label="MCP setup and inspector">
     <div class="instant-tool mcp-inspector" data-mcp-inspector data-clarity-mask="true">
-      <header class="instant-head"><div><h2>Tool inspector</h2><p>Run all nine tools locally. Test the remote connection with a built-in sample.</p></div></header>
+      <header class="instant-head"><div><h2>Tool inspector</h2><p>Run each tool locally. Test the remote connection with a built-in sample.</p></div></header>
       <div class="mcp-group-switch" role="group" aria-label="Tool group">
         <button type="button" data-mcp-group="audit" aria-pressed="true">Audit &amp; Inspect</button>
         <button type="button" data-mcp-group="rewrite" aria-pressed="false">Rewrite &amp; Batch</button>

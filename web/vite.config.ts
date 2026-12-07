@@ -14,8 +14,15 @@ export default defineConfig(({ mode }) => ({
       handler(html, context) {
         const env = loadEnv(mode, root, 'VITE_');
         const image = imageTool(context.path.split('/').filter(Boolean)[0]);
-        const tags: HtmlTagDescriptor[] = analyticsTags(image ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
+        const localWorkbench = context.path === '/' || context.path === '/index.html';
+        const tags: HtmlTagDescriptor[] = analyticsTags(image || localWorkbench ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
           .map(tag => ({ ...tag, injectTo: 'head' as const }));
+        if (localWorkbench) {
+          tags.unshift({ tag: 'meta', attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: "connect-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; form-action 'none'; base-uri 'none'",
+          }, injectTo: 'head-prepend' });
+        }
         if (!image) return { html, tags };
 
         // Keep the existing entry/asset graph stable for the protected pages, but

@@ -31,7 +31,7 @@ function renderGroup(group: string) {
 }
 
 const labels: Record<string, string> = {
-  locale: 'Language', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
+  locale: 'Language', register: 'Register', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
   customRules: 'Custom rules (JSON, optional)', rules: 'Style rules (JSON)', caseSensitive: 'Case sensitive',
   normalizeQuotes: 'Normalize quotes', keepParagraphs: 'Keep paragraphs', tone: 'Tone', replacement: 'Replacement',
 };

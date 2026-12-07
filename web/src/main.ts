@@ -1,7 +1,9 @@
 import landing from '../content/locales/en/home.json';
 import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday } from './quota';
 import './style.css';
-import { generateHumanizePrompt, type Tell } from './lib/ai-tell-engine';
+import type { Tell } from './lib/ai-tell-engine';
+import { buildEditorialPrompt } from './lib/editorial-prompt';
+import { isRegister, registers, registerPresets, type Register } from './lib/editorial-rules';
 import { auditWriting, replacementEdit, rewriteAiTells } from './lib/rewrite-engine';
 import { mergeStyleRules, validateStyleRules, STYLE_GUIDE_KEY, type StyleRule } from './lib/style-guide';
 import { cleanDocx, readDocx, zipCleanedFiles } from './lib/docx-cleaner';
@@ -32,6 +34,7 @@ const XRAY_DETAIL_HINT='Hover or focus a badge to see its name and code point.';
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const flagship = app.dataset?.workbench === 'flagship';
 const samples = flagship ? auditSamples : examples;
+let register: Register = 'general';
 let tellAudit: ReturnType<typeof auditWriting> | null = null;
 let rewriteResult: ReturnType<typeof rewriteAiTells> | null = null;
 let styleRules = flagship ? savedStyleRules() : [];
@@ -81,10 +84,11 @@ function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, don
 function flagshipToolbar(has: boolean) {
   return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>Clean &amp; Rewrite Clichés</button>
     <button id="clean-artifacts" ${has?'':'disabled'}>Clean All Artifacts</button>
-    <button id="copy-prompt" ${has?'':'disabled'}>Copy Precision Humanize Prompt</button>
+    <button id="copy-prompt" ${has&&!stale?'':'disabled'}>Copy Humanizer Prompt</button>
     ${previousEdit !== null ? '<button id="undo-highlight">Undo last edit</button>' : ''}
     ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button id="discard-preview">Discard preview</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
-    </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div></div>`;
+    </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div>
+    <details class="editorial-prompt" ${has && !stale ? '' : 'hidden'}><summary>Preview rewrite prompt</summary><pre tabindex="0" aria-label="Two-pass rewrite prompt"></pre></details></div>`;
 }
 function render(){
  if(activeTab==='diff'&&!result&&!flagship)activeTab='edit';
@@ -93,13 +97,16 @@ function render(){
  const pageNote='Remove AI tells, make text sound natural. Check formatting and writing patterns locally.';
  const existingGuide = flagship ? app.querySelector<HTMLDetailsElement>('#style-guide') : null;
  if (existingGuide) styleOpen = existingGuide.open;
+ const promptOpen = flagship && !!app.querySelector<HTMLDetailsElement>('.editorial-prompt')?.open;
  const currentRewrite = artifactResult ? rewriteResult : null;
  const ae=document.activeElement as HTMLTextAreaElement|null; let refocus=false, selStart=0, selEnd=0, scrollTop=0; if(ae&&ae.id==='editor'&&typeof ae.setSelectionRange==='function'){refocus=true;selStart=ae.selectionStart;selEnd=ae.selectionEnd;scrollTop=ae.scrollTop;}
  const nSelected=sixOptions.filter(([k])=>opts[k]).length;
  const legend=has&&nRender>0&&!stale&&showHighlights?`<div class="legend">${legendItems.map(([k,n])=>`<span class="legend-item"><i class="dot ${k}"></i>${n}</span>`).join('')}</div>`:'';
  const pills=xrayCounts(analysis.findings), nXray=has&&!stale?pills.invisible+pills.space+pills.typography:0;
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
- app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}</div>${flagship?'':`<p class="page-note">${pageNote}</p>`}
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}</div>${flagship ? `<div class="editorial-register"><label for="editorial-register">Register</label>
+ <select id="editorial-register">${registers.map(value => `<option value="${value}" ${value === register ? 'selected' : ''}>${esc(registerPresets[value].label)}</option>`).join('')}</select>
+ </div>` : `<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
 <div class="workspace"><section class="panes"><nav class="tabs" aria-label="Workbench view">${tabBtn('edit',flagship?'Edit':'Input / Edit',true)}${tabBtn('xray',flagship?'X-Ray Highlight':'X-Ray',true,flagship?tellAudit?.matches.length:nXray)}${tabBtn('diff',flagship?'Side-by-Side Diff':'Cleanup Diff',flagship?has:!!result)}</nav>
 <div class="edit-hint">${examplesRow()}<div class="edit-tools"><button type="button" id="clear" ${has||batch.length?'':'disabled'}>Clear</button><span class="char-count">Characters ${analysis.visibleChars}</span></div></div>
@@ -121,10 +128,15 @@ ${fileZone()}
  if(activeTab==='edit')renderBackdrop();
  const output=document.querySelector<HTMLElement>('#xray-output'); if(output)output.scrollTop=xrayScroll;
  bind();
+ const promptPreview = flagship ? app.querySelector<HTMLDetailsElement>('.editorial-prompt') : null;
+ if (promptOpen && promptPreview && tellAudit && !stale) {
+   promptPreview.open = true;
+   updatePromptPreview(promptPreview);
+ }
 if (flagship && activeTab === 'xray' && tellAudit && !stale) bindTellDetails(app, tellAudit.matches, replaceTell, original);
 if(refocus){const ed=document.querySelector<HTMLTextAreaElement>('#editor'); ed?.focus(); ed?.setSelectionRange(selStart,selEnd); if(ed)ed.scrollTop=scrollTop; syncScroll();}
 }
-function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditWriting(original, 'auto', styleRules):null;stale=false;render(); }
+function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditWriting(original, 'auto', styleRules, register):null;stale=false;render(); }
 function scheduleRescan(){ if(rescanTimer!==undefined)clearTimeout(rescanTimer); rescanTimer=setTimeout(()=>{rescanTimer=undefined;scan();},RESCAN_DELAY); }
 let quotaMessage='';
 function doClean(high=false){const quota=consumeUse(original,deviceStore());quotaMessage=quota.message;if(!quota.ok){render();return;}artifactResult=false;const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}lastClean=cleanDetailed(original,copy,new Set(analysis.findings.filter(f=>f.ignored).map(f=>f.id)));result=lastClean.text;preview=true;activeTab='diff';render();}
@@ -133,7 +145,7 @@ function cleanArtifacts(rewriteClichés: boolean) {
   quotaMessage = quota.message;
   if (!quota.ok) { scan(); return; }
   lastClean = null;
-  rewriteResult = rewriteAiTells(original, { stripMarkdown: flagshipMarkdown, rewriteClichés, customRules: styleRules });
+  rewriteResult = rewriteAiTells(original, { stripMarkdown: flagshipMarkdown, rewriteClichés, customRules: styleRules, register });
   result = rewriteResult.cleanedText;
   artifactResult = true;
   preview = true;
@@ -272,6 +284,11 @@ function onEditorInput(){ const editor=document.querySelector<HTMLTextAreaElemen
 // drives the editor↔detail linkage: click/select locate the active finding at selectionStart.
 function onCursor(){ const ed=document.querySelector<HTMLTextAreaElement>('#editor'); if(!ed||typeof ed.selectionStart!=='number')return; const hit=sortedActive().find(f=>f.start<=ed.selectionStart&&ed.selectionStart<f.end); if(!hit){setHot(null);return;} setHot(hit.id); navIndex=sortedActive().findIndex(x=>x.id===hit.id); document.querySelector(`.finding[data-find="${hit.id}"]`)?.scrollIntoView({block:'nearest'}); }
 const hasFiles=(e:DragEvent)=>Array.from(e.dataTransfer?.types||[]).includes('Files');
+function updatePromptPreview(details: HTMLDetailsElement) {
+  const preview = details.querySelector('pre');
+  if (preview && tellAudit && !stale) preview.textContent = buildEditorialPrompt(original, tellAudit);
+}
+
 function bindFlagship() {
   const status = app.querySelector<HTMLElement>('[data-copy-status]');
   app.querySelector('#clean-artifacts')?.addEventListener('click', () => cleanArtifacts(false));
@@ -306,10 +323,25 @@ function bindFlagship() {
     scan();
     app.querySelector<HTMLInputElement>('#style-guide input[name="find"]')?.focus({ preventScroll: true });
   });
+  app.querySelector<HTMLSelectElement>('#editorial-register')?.addEventListener('change', event => {
+    const value = (event.currentTarget as HTMLSelectElement).value;
+    if (!isRegister(value) || value === register) return;
+    register = value;
+    if (artifactResult && rewriteResult) {
+      const beforeScore = auditWriting(original, 'auto', styleRules, register).score;
+      const afterScore = auditWriting(result, 'auto', styleRules, register).score;
+      rewriteResult = { ...rewriteResult, beforeScore, afterScore, scoreDelta: beforeScore - afterScore };
+    }
+    scan();
+    app.querySelector<HTMLSelectElement>('#editorial-register')?.focus({ preventScroll: true });
+  });
+  const promptPreview = app.querySelector<HTMLDetailsElement>('.editorial-prompt');
+  promptPreview?.addEventListener('toggle', () => {
+    if (promptPreview.open) updatePromptPreview(promptPreview);
+  });
   app.querySelector('#copy-prompt')?.addEventListener('click', () => {
-    if (status) status.textContent = 'Preparing prompt…';
-    const { prompt } = generateHumanizePrompt(original);
-    void copyText(prompt, status, 'Humanize prompt copied.');
+    if (!tellAudit || stale) return;
+    void copyText(buildEditorialPrompt(original, tellAudit), status, 'Humanizer prompt copied.');
   });
   app.querySelector('#copy-clean')?.addEventListener('click', () => void copyText(result, status, 'Clean text copied.'));
   app.querySelectorAll<HTMLButtonElement>('[data-download-as]').forEach(button => {

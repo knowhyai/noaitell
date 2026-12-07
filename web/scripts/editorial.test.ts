@@ -79,8 +79,14 @@ it('exposes a valid standard skill with its executable beside the skill instruct
   const fields = markdown.match(/^---\nname: ([a-z][a-z-]*)\ndescription: ("[^\n]+")\n---\n/);
   expect(fields?.[1]).toBe('noaitell');
   expect(JSON.parse(fields![2]).length).toBeLessThanOrEqual(1024);
+  expect(markdown.split('\n').length).toBeGreaterThanOrEqual(120);
+  expect(markdown.split('\n').length).toBeLessThanOrEqual(160);
   for (const section of ['Voice Matching', 'Review a local PR and README', 'Write a reviewed derivative']) {
-    expect(markdown).toContain('## ' + section);
+    expect(markdown).toContain('### ' + section);
+  }
+  for (const guide of ['en-editorial', 'zh-editorial', 'tech-pr']) {
+    expect(readFileSync(resolve(skillRoot, 'references', guide + '.md'), 'utf8').trim()).toMatch(/^# /);
+    expect(markdown).toContain(`(references/${guide}.md)`);
   }
   expect(built('skill')).toContain('npx skills add knowhyai/noaitell');
   expect(built('skill')).toContain('href="/noaitell-chrome.zip"');
@@ -99,6 +105,16 @@ it('runs the bundled skill in isolation on text, stdin, DOCX and PNG', () => {
     const source = '# Release\n\nA local ex\u200bport.\n';
     put('draft.md', source);
     put('draft.txt', source);
+    const chinese = '先停止服务，再更新配置。真正重要的是保留回滚路径。';
+    const general = run(['audit', '-', '--register', 'general'], chinese);
+    const technical = run(['audit', '-', '--register', 'technical'], chinese);
+    expect(general.audit.counts.structural).toBeGreaterThan(technical.audit.counts.structural);
+    expect(technical.audit.naturalness).toHaveLength(5);
+    const prompt = execFileSync(process.execPath, ['noaitell.mjs', 'audit', '-', '--prompt', '--register', 'technical'],
+      { cwd: isolated, input: chinese, encoding: 'utf8' });
+    expect(prompt).toContain('第二轮');
+    expect(prompt).toContain(JSON.stringify(chinese));
+    expect(() => run(['audit', 'draft.md', '--register', 'invalid'])).toThrow();
     expect(run(['audit', 'draft.md'])).toEqual(run(['audit', '-'], source));
     expect(run(['audit', 'draft.txt']).audit.counts.invisible).toBe(1);
     run(['clean', 'draft.md', 'clean.md']);
@@ -140,4 +156,34 @@ it('keeps the four production payment and policy pages byte-for-byte equal to th
   for (const [slug, digest] of Object.entries(baseline)) {
     expect(createHash('sha256').update(built(slug)).digest('hex'), slug).toBe(digest);
   }
+});
+
+// SHA-256 of the approved files at origin/main (d0cf5487).
+it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => {
+  const { createHash } = await import('node:crypto');
+  const baseline = {
+    'pricing/index.html': 'b08a4df0d10bf2d7b003a71f403d1277d64d88d0484f68496e9e14c4b447b29b',
+    'refund/index.html': 'd89f549f9976c9f3576d89a92e2df5fe40f404d96fd0ea2e931f9ab9b596bb5b',
+    'terms/index.html': '17d7408e96cfe268953df47e1e7edfbadd6a256e5857915271234979085b79d5',
+    'content/pages/pricing.json': 'e594fde7028dcb148dd2a123664c785a8f63ff330d831a489985dcfeb2c86604',
+    'content/pages/refund.json': 'e1fcac1ea2f227a44ead030e841c21f17e46b1d81e55da1770c91291d3c1ca4d',
+    'content/pages/terms.json': '02ce5340f2ade39a45c3e912a3cfd4e2c6394c08620ce88f3bfad93dcab209a6',
+    'public/ads.txt': '12c6a5786aee791c469fc66a85cf7b5db8f91d47e54dc9be3370fababc081584',
+    'src/ads.ts': 'e6bd39d716acffe1ae38530aa9db8eb126dd2e7aafcd6aca00cbd75d269307b1',
+    'src/site.ts': 'e5b238ae8969b1c6dfe4452f9fc545508cad68169f48f26300b8bc8b52dda53d',
+    'scripts/consent.mjs': '66818c2d80a626bcc9297004c5c9313c6b4e334eb4e89175e8bade00330923fd',
+    'scripts/analytics.mjs': '41214347ec48c6a410ab8a6e8da3d086233ad7897c934ed87cdb2670f977621d',
+    'functions/api/waffo/checkout.ts': 'a1f77d552ebac8326001b511bc5529ab86cf6ffe7f9d1c3c8e0a0179265d97df',
+    'functions/api/waffo/webhook.ts': 'f54bb939dcdc2d92dc25aebdcfd2ed2d5ba349bd807581858a8c4b38de5437be',
+    'functions/lib/events.ts': '58a359f382e2ecebc74587bc95d2872aebbbb3bfa8792dbbb55becff4e075a46',
+    'functions/lib/platform.ts': '87f5860c663c418ceb0b88c505014ff2dadd6401b19576a91bf609bd4fd9cd0e',
+    'functions/lib/waffo.ts': 'd486e61a7aacf1a7171e05bfc0c4b13ab51306415fb27d8f41e6b2ae4a06791f',
+    'migrations/0001_payments.sql': 'e1d3e1b52e71a7a53f489ed720ba51cde7827e0a338a93bfc4af756ed7155edd',
+    'wrangler.toml': 'a519dd8ecd0d1b2b5adce82e114d76386e2c8b31a867191309d05fdd5cdfb492',
+    'public/_routes.json': '98f50ccac93217d28e39389d5aafa11d38ccd65d64c83223a462906517808068',
+  };
+  for (const [path, digest] of Object.entries(baseline)) {
+    expect(createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex'), path).toBe(digest);
+  }
+  expect(readFileSync(resolve(root, 'dist/ads.txt'))).toEqual(readFileSync(resolve(root, 'public/ads.txt')));
 });

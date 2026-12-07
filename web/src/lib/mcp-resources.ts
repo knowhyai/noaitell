@@ -6,9 +6,10 @@ export const scoringRubric = [
   '# AI Tell Score',
   'The score describes surface cues; it does not estimate AI authorship.',
   '- Invisible characters: 5 points per removable match, capped at 25.',
-  '- Clichés: 4 points per match, capped at 40. Custom matches count when rules are supplied to a rewrite.',
-  '- Punctuation: 1 point per match plus rounded em dashes per 100 words, capped at 15.',
-  '- Structure: 5 points per cue, capped at 20. Low variance means three or more sentences with word-count variance at most 2.',
+  '- Clichés: 3–4 points per scored match depending on register, capped at 40. A lexical match already covered by a structural cue adds zero points.',
+  '- Punctuation: 1 point per uncovered match plus the rounded density of uncovered em dashes per 100 words, capped at 15.',
+  '- Structure: Register weights by cue, capped at 20. Technical allows procedural steps. Low variance means at least three sentences with word-count variance at most 2.',
+  'Five naturalness indicators describe directness, rhythm, specificity, structure, and cleanliness on a 0–100 scale. Higher values indicate fewer observed cues.',
 ].join('\n\n');
 
 const resources = [

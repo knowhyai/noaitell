@@ -1,21 +1,35 @@
-import { auditAiTells, cleanInvisibleChars, fixEmDashes, stripAiMarkdown, type Locale, type Tell } from './ai-tell-engine';
+import { auditAiTells, cleanInvisibleChars, editorialProse, fixEmDashes, stripAiMarkdown, type Locale, type Tell } from './ai-tell-engine';
 import { applyEdits, styleMatches, type StyleRule } from './style-guide';
+import { registerPresets, type Register, type StructuralId } from './editorial-rules';
 import { rewriteAlternatives } from './tell-lexicon';
 
 export const isCliché = (tell: Tell) => ['vocabulary', 'transition', 'chinese'].includes(tell.category);
 
-export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = []) {
-  const audit = auditAiTells(text, locale, true);
-  const custom = styleMatches(text, rules);
-  let ruleIndex = 0, coveredUntil = 0;
-  const builtIn = audit.matches.filter(tell => {
-    while (ruleIndex < custom.length && custom[ruleIndex].start <= tell.start) {
-      coveredUntil = Math.max(coveredUntil, custom[ruleIndex++].end);
-    }
-    return !isCliché(tell) || coveredUntil < tell.end;
+export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = [], register: Register = 'general') {
+  const audit = auditAiTells(text, locale, true, register);
+  const shells = audit.matches.filter(match => match.category === 'structural' && match.ruleId !== 'uniform-rhythm');
+  const prose = register === 'technical' && rules.length ? editorialProse(text, register) : null;
+  let partIndex = 0;
+  let shellIndex = 0;
+  const custom = styleMatches(text, rules).filter(match => {
+    if (!prose) return true;
+    while (partIndex < prose.length && prose[partIndex].start + prose[partIndex].text.length <= match.start) partIndex++;
+    const part = prose[partIndex];
+    return part && match.start >= part.start && match.end <= part.start + part.text.length;
+  }).map(match => {
+    while (shellIndex < shells.length && shells[shellIndex].end <= match.start) shellIndex++;
+    const shell = shells[shellIndex];
+    return shell && shell.start < match.end ? { ...match, coveredBy: shell.ruleId as StructuralId } : match;
   });
-  const clichés = builtIn.filter(isCliché).length + custom.length;
-  const weights = { ...audit.weights, clichés: Math.min(40, clichés * 4) };
+  let ruleIndex = 0;
+  const builtIn = audit.matches.filter(tell => {
+    if (!isCliché(tell)) return true;
+    while (ruleIndex < custom.length && custom[ruleIndex].end <= tell.start) ruleIndex++;
+    return !custom[ruleIndex] || custom[ruleIndex].start >= tell.end;
+  });
+  const unclaimedCustom = custom.filter(match => !match.coveredBy);
+  const clichés = builtIn.filter(tell => isCliché(tell) && !tell.coveredBy).length + unclaimedCustom.length;
+  const weights = { ...audit.weights, clichés: Math.min(40, clichés * registerPresets[register].lexical) };
   return {
     ...audit, weights, score: Object.values(weights).reduce((sum, points) => sum + points, 0),
     counts: { ...audit.counts, clichés, custom: custom.length },
@@ -58,13 +72,14 @@ export function replacementEdit(text: string, tell: Tell, choice: string, capita
 
 export interface RewriteOptions {
   locale?: Locale;
+  register?: Register;
   stripMarkdown?: boolean;
   emDashReplacement?: 'comma' | 'hyphen' | 'parens';
   customRules?: readonly StyleRule[];
   rewriteClichés?: boolean;
 }
 
-export function cleanArtifacts(text: string, options: RewriteOptions = {}) {
+function cleanProse(text: string, options: RewriteOptions) {
   const invisibles = cleanInvisibleChars(text, true);
   const dashes = fixEmDashes(invisibles.text, options.emDashReplacement ?? 'comma');
   const normalized = dashes.text.replaceAll('…', '...');
@@ -74,9 +89,26 @@ export function cleanArtifacts(text: string, options: RewriteOptions = {}) {
   };
 }
 
+export function cleanArtifacts(text: string, options: RewriteOptions = {}) {
+  if (options.register !== 'technical') return cleanProse(text, options);
+  let removedInvisibleCount = 0;
+  let cursor = 0;
+  let cleanedText = '';
+  for (const part of editorialProse(text, 'technical')) {
+    const cleaned = cleanProse(part.text, { ...options, stripMarkdown: false });
+    const content = options.stripMarkdown && cleaned.cleanedText.trim()
+      ? (cleaned.cleanedText.match(/^\s*/)?.[0] ?? '') + stripAiMarkdown(cleaned.cleanedText).text + (cleaned.cleanedText.match(/\s*$/)?.[0] ?? '')
+      : cleaned.cleanedText;
+    cleanedText += text.slice(cursor, part.start) + content;
+    cursor = part.start + part.text.length;
+    removedInvisibleCount += cleaned.removedInvisibleCount;
+  }
+  return { cleanedText: cleanedText + text.slice(cursor), removedInvisibleCount };
+}
+
 export function rewriteAiTells(text: string, options: RewriteOptions = {}) {
-  const { locale, customRules, rewriteClichés = true } = options;
-  const before = auditWriting(text, locale, customRules);
+  const { locale, register, customRules, rewriteClichés = true } = options;
+  const before = auditWriting(text, locale, customRules, register);
   const candidates = rewriteClichés ? before.matches.filter(tell => isCliché(tell) || tell.category === 'custom')
     .flatMap(tell => {
       const preferred = replacementChoices(tell).find(choice =>
@@ -108,7 +140,7 @@ export function rewriteAiTells(text: string, options: RewriteOptions = {}) {
     }
   }
   const { cleanedText, removedInvisibleCount } = cleanArtifacts(applyEdits(text, replacements), options);
-  const after = auditWriting(cleanedText, locale, customRules);
+  const after = auditWriting(cleanedText, locale, customRules, register);
   const scoreDelta = before.score - after.score;
   return { cleanedText, beforeScore: before.score, afterScore: after.score, scoreDelta, replacements, removedInvisibleCount,
     summary: `${replacements.length} phrases rewritten · ${removedInvisibleCount} invisible characters cleaned · AI Tell Score ${before.score} → ${after.score}` };

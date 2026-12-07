@@ -2,8 +2,8 @@
   "slug": "mcp",
   "title": "Remote MCP Server & Tool Inspector | NoAITell",
   "h1": "NoAITell MCP",
-  "description": "Audit writing cues and clean copy artifacts from Claude Code, Codex, Cursor, Windsurf, or VS Code with nine deterministic tools for audit, rewriting, style checks, cadence and batch review.",
-  "body": "<h2>Use the tools in your editor</h2><p>Connect the Streamable HTTP endpoint and call the tool that matches the edit. The audit reports span and line offsets, while the cleanup tools return revised text and change details. Version 2.0.0 also exposes the English and Chinese lexicons, starter style guides, the scoring rubric, and five prompt templates.</p><h2>Inspect first, then clean</h2><p>Use the local inspector with your own draft. To check the deployed connection, run the endpoint test, which uses a built-in writing sample. Remote text processing is deterministic and has no model inference step.</p>",
+  "description": "Audit writing cues and clean copy artifacts from Claude Code, Codex, Cursor, Windsurf, or VS Code with deterministic tools for register-aware audit, editorial prompts, cleanup, style checks, cadence and batch review.",
+  "body": "<h2>Use the tools in your editor</h2><p>Connect the Streamable HTTP endpoint and call the tool that matches the edit. The audit reports span and line offsets, structural cues, and five naturalness indicators. Select a register or use <code>build_editorial_prompt</code> to prepare source-grounded two-pass editing instructions. Cleanup tools return revised text and change details. Version 2.0.0 also exposes the English and Chinese lexicons, starter style guides, the scoring rubric, and five prompt templates.</p><h2>Inspect first, then clean</h2><p>Use the local inspector with your own draft. To check the deployed connection, run the endpoint test, which uses a built-in writing sample. Remote text processing is deterministic and has no model inference step.</p>",
   "faqs": [
     {
       "question": "Which transport does the endpoint use?",

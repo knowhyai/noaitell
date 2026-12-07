@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 // 1. 用 esbuild 现场编译 web/src/engine,作为基准实现。
 const tmp = '.smoke-web-engine.mjs';
-await build({ entryPoints: ['../web/src/engine/index.ts'], bundle: true, format: 'esm', platform: 'neutral', target: 'node18', outfile: tmp, logLevel: 'silent' });
+await build({ entryPoints: ['src/engine.ts'], bundle: true, format: 'esm', platform: 'neutral', target: 'node18', outfile: tmp, logLevel: 'silent' });
 const web = await import(`../${tmp}`);
 const ext = await import('../engine.js'); // 扩展提交在库里的打包产物
 try {
@@ -76,6 +76,17 @@ for (const [i, text] of samples.entries()) {
   assert.equal(web.emojiSafeInvisible(text), ext.emojiSafeInvisible(text), `${label}: emojiSafeInvisible`);
   checks++;
 }
+
+// R6 editorial rules are identical in the shipped engine and live source.
+for (const register of ['general', 'technical', 'editorial', 'social']) {
+  const text = 'In today’s fast-paced world, delve into this. 不是口号，而是实际改动。先关闭服务，再更新配置。核心在于验证。你怎么看？留言告诉我。';
+  const current = web.auditWriting(text, 'auto', [], register);
+  assert.deepEqual(ext.auditWriting(text, 'auto', [], register), current);
+  assert.equal(ext.buildEditorialPrompt(text, current), web.buildEditorialPrompt(text, current));
+  checks += 2;
+}
+assert.ok(readFileSync(new URL('../popup.js', import.meta.url), 'utf8').includes('zh-steps'));
+checks++;
 
 // 3. 零命中边界:文案必须精确为「未发现当前规则覆盖的问题」,且该字符串存在于打包产物中。
 const zero = web.analyze(samples.at(-1));
