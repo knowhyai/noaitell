@@ -8,9 +8,10 @@ import { isRegister, registers, type Register } from '../../web/src/lib/editoria
 import { auditWriting } from '../../web/src/lib/rewrite-engine';
 import { cleanDocx, readDocx } from '../../web/src/lib/docx-cleaner';
 import { inspectImageMetadata, stripImageMetadata, type StripMode } from '../../web/src/lib/image-metadata';
+import { MAX_VOICE_SAMPLE_LENGTH } from '../../web/src/lib/voice-fingerprint';
 
 const commands = [
-  `audit <draft.md|draft.txt|draft.docx|-> [--register <${registers.join('|')}>] [--prompt]`,
+  `audit <draft.md|draft.txt|draft.docx|-> [--register <${registers.join('|')}>] [--prompt] [--voice-sample <file>]`,
   'clean <draft.md|draft.txt|draft.docx> <new-output>',
   'image-inspect <image>',
   'image-strip <ai-c2pa|gps|all> <image> <new-output>',
@@ -47,15 +48,16 @@ function openDocx(bytes: Uint8Array) {
   return readDocx(bytes, adapter);
 }
 
-function printAudit(text: string, register: Register, prompt: boolean) {
+function printAudit(text: string, register: Register, prompt: boolean, voiceSample?: string) {
   const audit = auditWriting(text, 'auto', [], register);
-  console.log(prompt ? buildEditorialPrompt(text, audit) :
-    JSON.stringify({ audit, cadence: cadenceFromRhythm(text, audit.rhythm, audit.language) }));
+  console.log(prompt ? buildEditorialPrompt(text, audit, { voiceSample }) :
+    JSON.stringify({ audit, cadence: cadenceFromRhythm(text, audit.rhythm, audit.language, register) }));
 }
 
 function auditOptions(args: string[]) {
   let register: Register | undefined;
   let prompt = false;
+  let voiceFile: string | undefined;
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--register' && register === undefined) {
       const value = args[++index];
@@ -63,11 +65,15 @@ function auditOptions(args: string[]) {
       register = value;
     } else if (args[index] === '--prompt' && !prompt) {
       prompt = true;
+    } else if (args[index] === '--voice-sample' && voiceFile === undefined) {
+      const value = args[++index];
+      if (!value || value.startsWith('-')) throw new Error('Expected --voice-sample <local UTF-8 file>.');
+      voiceFile = value;
     } else {
       throw new Error('Invalid audit option. Run with --help.');
     }
   }
-  return { register: register ?? 'general', prompt } as const;
+  return { register: register ?? 'general', prompt: prompt || voiceFile !== undefined, voiceFile } as const;
 }
 
 function output(path: string, bytes: Uint8Array | string) {
@@ -95,18 +101,21 @@ async function run([command, ...args]: string[]) {
   if ((command === 'audit' && args.length >= 1) || (command === 'clean' && args.length === 2)) {
     const [file] = args;
     const destination = command === 'clean' ? args[1] : undefined;
-    const flags = command === 'audit' ? auditOptions(args.slice(1)) : { register: 'general' as const, prompt: false };
+    const flags = auditOptions(command === 'audit' ? args.slice(1) : []);
     const ext = extname(file).toLowerCase();
     if (!(command === 'audit' && file === '-') && !['.md', '.txt', '.docx'].includes(ext)) {
       throw new Error('Expected Markdown, UTF-8 text, or a .docx file.');
     }
     if (destination && extname(destination).toLowerCase() !== ext) throw new Error('Keep the original file extension.');
     const bytes = await readInput(file, 2_000_000);
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const voiceSample = flags.voiceFile ? decoder.decode(await readInput(flags.voiceFile, 4 * MAX_VOICE_SAMPLE_LENGTH)) : undefined;
+    if (voiceSample && voiceSample.length > MAX_VOICE_SAMPLE_LENGTH) throw new Error('Voice sample exceeds the local text limit.');
     const options = { rewriteClichés: false };
     if (ext === '.docx') {
       const document = openDocx(bytes);
       if (command === 'audit') {
-        printAudit(document.text, flags.register, flags.prompt);
+        printAudit(document.text, flags.register, flags.prompt, voiceSample);
       } else {
         const serializer = new XMLSerializer();
         const adapter = {
@@ -118,9 +127,9 @@ async function run([command, ...args]: string[]) {
       }
       return;
     }
-    const source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const source = decoder.decode(bytes);
     if (command === 'audit') {
-      printAudit(source, flags.register, flags.prompt);
+      printAudit(source, flags.register, flags.prompt, voiceSample);
     } else {
       const { text, ...report } = clean(source, {
         ...defaultOptions, plainText: false, markdown: false, whitespace: false, tracking: false, typography: true,

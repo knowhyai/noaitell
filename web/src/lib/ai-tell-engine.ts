@@ -5,6 +5,8 @@ import { simpleReplacements } from './tell-lexicon';
 import { bareUrlRanges } from '../engine/links';
 import { editorialRules, registerPresets, structureById, type Register, type StructuralId } from './editorial-rules';
 import { summarizeNaturalness } from './naturalness';
+import { decorativeHeading, isUnifiedDiff, markdownReviewLines, narratorComment, reviewDocuments } from './code-review';
+import { editorialSentences } from './editorial-sentences';
 
 export type Locale = 'auto' | 'en' | 'zh';
 export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese' | 'custom';
@@ -32,6 +34,7 @@ const encoder = new TextEncoder();
 const invisibles = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00A0\u00AD\u034F\u061C\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060-\u206F\u3000\uFEFF\u{E0000}-\u{E007F}]/gu;
 const spaces = /^[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]$/u;
 const quotePattern = /[“”‘’]/g;
+const han = /\p{Script=Han}/u;
 const wordSegmenters = {
   en: new Intl.Segmenter('en', { granularity: 'word' }),
   zh: new Intl.Segmenter('zh', { granularity: 'word' }),
@@ -40,6 +43,17 @@ function wordCount(text: string, locale: Locale): number {
   let count = 0;
   for (const word of wordSegmenters[locale === 'auto' ? 'en' : locale].segment(text)) if (word.isWordLike) count++;
   return count;
+}
+
+function chinesePunctuationContext(text: string, locale: Locale) {
+  if (locale === 'zh') return () => true;
+  if (!han.test(text)) return () => false;
+  const ranges = sentences(text, 0).filter(sentence => sentence.language === 'zh');
+  let index = 0;
+  return (at: number) => {
+    while (index < ranges.length && ranges[index].start + ranges[index].text.length <= at) index++;
+    return index < ranges.length && at >= ranges[index].start;
+  };
 }
 
 function invisibleReplacement(text: string, char: string, start: number): string | undefined {
@@ -112,7 +126,8 @@ function scoringOwners(size: number, candidates: StructuralMatch[]) {
   // shell cannot claim any range. Lexical evidence remains available for editing.
   const accepted: StructuralMatch[] = [];
   const owners = new Uint32Array(candidates.length ? size : 0);
-  for (const cue of candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
+  for (const cue of candidates.sort((a, b) => (structureById[a.ruleId].priority ?? 0) - (structureById[b.ruleId].priority ?? 0) ||
+    b.end - b.start - (a.end - a.start) || a.start - b.start)) {
     if (owners.subarray(cue.start, cue.end).some(Boolean)) continue;
     accepted.push(cue);
     owners.fill(accepted.length, cue.start, cue.end);
@@ -125,6 +140,7 @@ function scoringOwners(size: number, candidates: StructuralMatch[]) {
 }
 
 export function editorialProse(text: string, register: Register) {
+  if (isUnifiedDiff(text)) return [];
   return segment(text).filter(part => !part.excluded).flatMap(part => {
     const protectedRanges = bareUrlRanges(part.text);
     if (register === 'technical') {
@@ -147,17 +163,58 @@ export function editorialProse(text: string, register: Register) {
 
 const exactTerms = /^robust (?:estimator|regression|statistics|standard error)\b/i;
 
+function codeReviewCues(text: string, diff: boolean) {
+  const candidates: StructuralMatch[] = [];
+  const headingGroups: StructuralMatch[][] = [];
+  for (const { markdown, hunks } of reviewDocuments(text, diff)) {
+    const headings: StructuralMatch[] = [];
+    let headingCount = 0;
+    for (const lines of hunks) {
+      if (!diff || !markdown) {
+        for (const [index, line] of lines.entries()) {
+          const next = lines[index + 1];
+          const adjacent = diff || !!next && /^\r?\n$/.test(text.slice(line.start + line.text.length, next.start));
+          const comment = narratorComment(line, next, adjacent);
+          if (comment) candidates.push(structuralMatch('redundant-narrator-comment', comment.start, comment.end));
+        }
+      }
+      if (!markdown) continue;
+      for (const line of markdownReviewLines(lines)) {
+        const heading = decorativeHeading.exec(line.text);
+        if (heading) {
+          headingCount++;
+          if (line.added) headings.push(structuralMatch('decorative-emoji-headings', line.start + heading[0].search(/#/),
+            line.start + heading[0].trimEnd().length));
+        }
+        if (!diff || !line.added) continue;
+        for (const hit of line.text.matchAll(structureById['pr-claims'].pattern!)) {
+          candidates.push(structuralMatch('pr-claims', line.start + hit.index, line.start + hit.index + hit[0].length));
+        }
+      }
+    }
+    if (headingCount >= 3 && headings.length) {
+      candidates.push(...headings);
+      headingGroups.push(headings);
+    }
+  }
+  return { candidates, headingGroups };
+}
+
 export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false, register: Register = 'general') {
   const preset = registerPresets[register];
   const prose = editorialProse(text, register);
-  const invisible = register === 'technical'
+  const diff = isUnifiedDiff(text);
+  const invisible = register === 'technical' || diff
     ? prose.flatMap(part => invisibleMatches(part.text).map(match => ({
       ...match, start: match.start + part.start, end: match.end + part.start,
     })))
     : invisibleMatches(text);
   const matches: Match[] = [...invisible];
-  const structural: StructuralMatch[] = [];
-  const language = locale === 'auto' ? detectLanguage(prose.map(part => part.text).join(' ')) : locale;
+  const { candidates: structural, headingGroups } = register === 'technical' || diff
+    ? codeReviewCues(text, diff) : { candidates: [], headingGroups: [] };
+  const language = locale === 'auto' ? detectLanguage(diff ? text : prose.map(part => part.text).join(' ')) : locale;
+  const chineseDashes: Match[] = [];
+  const inChinese = chinesePunctuationContext(text, locale);
   for (const part of prose) {
     for (const rule of expanded ? editorialRules.expandedLexical : editorialRules.lexical) {
       if ((locale === 'zh' && rule.category !== 'chinese') || (locale === 'en' && rule.category === 'chinese')) continue;
@@ -173,7 +230,9 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     }
     for (const rule of editorialRules.structural) {
       if (!('pattern' in rule) || !preset[rule.weight] || ('locale' in rule && locale !== 'auto' && rule.locale !== locale)) continue;
+      if ('registers' in rule && !(rule.registers as readonly Register[]).includes(register)) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
+        if (rule.id === 'zh-engagement' && text.slice(part.start + hit.index + hit[0].length).trim()) continue;
         if ((rule.id === 'bold-label' || rule.id === 'bold-list-density') &&
           part.start + hit.index > 0 && text[part.start + hit.index - 1] !== '\n') continue;
         const leading = hit[0].length - hit[0].trimStart().length;
@@ -181,8 +240,19 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
         structural.push(structuralMatch(rule.id, start, part.start + hit.index + hit[0].trimEnd().length));
       }
     }
+    let chineseDashEnd = -1;
     for (const hit of part.text.matchAll(/[—–“”‘’…]/g)) {
       const start = part.start + hit.index;
+      if (start < chineseDashEnd) continue;
+      if (inChinese(start)) {
+        if (/[“”‘’]/.test(hit[0])) continue;
+        if (hit[0] === '—' && part.text[hit.index + 1] === '—') {
+          chineseDashEnd = start + 2;
+          chineseDashes.push({ category: 'punctuation', start, end: chineseDashEnd, label: '中文破折号',
+            reason: '这一段频繁使用破折号打断句子。', suggestion: '只保留有助于理解的停顿，其他地方可改写句子。' });
+          continue;
+        }
+      }
       if (register === 'technical' && hit[0] === '–' && /\d/.test(text[start - 1] ?? '') && /\d/.test(text[start + 1] ?? '')) continue;
       const dash = /[—–]/.test(hit[0]);
       matches.push({ category: 'punctuation', start, end: start + 1, label: dash ? (hit[0] === '—' ? 'Em dash' : 'En dash') : 'Smart punctuation',
@@ -191,7 +261,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
         replacement: dash ? undefined : straightenQuotes(hit[0]).replace('…', '...') });
     }
   }
-  const lengths = prose.flatMap(part => sentences(part.text, part.start))
+  const lengths = prose.flatMap(part => editorialSentences(part.text, part.start))
     .map(sentence => ({ ...sentence, words: wordCount(sentence.text, language) })).filter(sentence => sentence.words > 0);
   const words = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
   const mean = words / Math.max(1, lengths.length);
@@ -199,6 +269,14 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
   const uniform = lengths.length >= 3 && variance !== null && variance <= 2;
   const owners = scoringOwners(text.length, structural);
+  if (headingGroups.length) {
+    const accepted = new Set(owners.accepted);
+    for (const headings of headingGroups) {
+      for (const heading of headings.filter(match => accepted.has(match)).slice(1)) {
+        heading.coveredBy = 'decorative-emoji-headings';
+      }
+    }
+  }
   for (const match of matches) {
     if (match.category === 'invisible') continue;
     const owner = owners.covering(match);
@@ -207,12 +285,23 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   // Density consumes the unclaimed dash points once; underlying punctuation
   // remains selectable for a mechanical edit.
   const dashes = matches.filter(match => match.label === 'Em dash');
-  const emDashesPer100Words = words ? dashes.length * 100 / words : 0;
+  const emDashCount = dashes.length + chineseDashes.length;
+  const emDashesPer100Words = words ? emDashCount * 100 / words : 0;
   const eligibleDashes = dashes.filter(match => !match.coveredBy);
   if (words && eligibleDashes.length >= 3 && eligibleDashes.length * 100 / words >= 3) {
     const first = eligibleDashes[0];
     owners.accepted.push(structuralMatch('dense-dashes', first.start, first.end));
     for (const dash of eligibleDashes) dash.coveredBy = 'dense-dashes';
+  }
+  const unclaimedChineseDashes = chineseDashes.filter(dash => !owners.covering(dash));
+  if (unclaimedChineseDashes.length >= 3) {
+    const hanCount = prose.reduce((sum, part) => sum + (part.text.match(/\p{Script=Han}/gu)?.length ?? 0), 0);
+    if (unclaimedChineseDashes.length * 100 >= 3 * (hanCount || words)) {
+      const first = unclaimedChineseDashes[0];
+      owners.accepted.push(structuralMatch('zh-dense-dashes', first.start, first.end));
+      for (const dash of unclaimedChineseDashes) dash.coveredBy = 'zh-dense-dashes';
+      matches.push(...unclaimedChineseDashes);
+    }
   }
   if (uniform) {
     // Sentence-length uniformity is a document statistic. Anchor it to an
@@ -233,8 +322,9 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   const punctuation = matches.filter(match => match.category === 'punctuation').length;
   const requiredCleanup = invisible.filter(match => match.replacement !== undefined).length;
   const structurePoints = (key: StructuralMatch['ruleId']) => preset[structureById[key].weight];
-  const structuralWeight = owners.accepted.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
-  const structuralByWeight = (key: typeof editorialRules.structural[number]['weight']) => owners.accepted.reduce((sum, match) =>
+  const scoredStructure = owners.accepted.filter(match => !match.coveredBy);
+  const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
+  const structuralByWeight = (key: typeof editorialRules.structural[number]['weight']) => scoredStructure.reduce((sum, match) =>
     sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
   const weights = {
     invisible: Math.min(25, 5 * requiredCleanup),
@@ -249,13 +339,13 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     specificity: vocabulary * preset.lexical * 3,
     structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
-  }, words > 0);
+  }, words > 0 || diff && scoredStructure.length > 0);
   return {
     score: Object.values(weights).reduce((sum, points) => sum + points, 0), weights,
     scoreMeaning: 'Rule-based surface tells and copy artifacts. The score does not estimate AI authorship.',
     offsetUnits: 'start/end: UTF-16 code units (zero-based, end exclusive). byteOffset: UTF-8 bytes (zero-based). line: one-based.',
     locale, language, register, naturalness, matches: addOffsets(text, matches.concat(owners.accepted)),
-    counts: { invisible: invisible.length, clichés, punctuation, emDashes: dashes.length, structural: owners.accepted.length },
+    counts: { invisible: invisible.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform },
     emDashesPer100Words, words,
   };
@@ -263,7 +353,18 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
 
 export const straightenQuotes = (text: string): string => text.replace(quotePattern, char => /[“”]/.test(char) ? '"' : "'");
 
-export function cleanInvisibleChars(text: string, normalizeQuotes = false) {
+function normalizeProseQuotes(text: string, locale: Locale) {
+  const inChinese = chinesePunctuationContext(text, locale);
+  let count = 0;
+  const normalized = text.replace(quotePattern, (char, at: number) => {
+    if (inChinese(at)) return char;
+    count++;
+    return straightenQuotes(char);
+  });
+  return { text: normalized, count };
+}
+
+export function cleanInvisibleChars(text: string, normalizeQuotes = false, locale: Locale = 'auto') {
   const report = new Map<string, { codePoint: string; label: string; count: number; replacement: string }>();
   const cleanedText = text.replace(invisibles, (char, start: number) => {
     const replacement = invisibleReplacement(text, char, start);
@@ -274,13 +375,14 @@ export function cleanInvisibleChars(text: string, normalizeQuotes = false) {
     else report.set(point, { codePoint: point, label: invisibleDescriptor(char).label, count: 1, replacement });
     return replacement;
   });
-  const quoteCount = normalizeQuotes ? [...cleanedText.matchAll(quotePattern)].length : 0;
-  return { text: normalizeQuotes ? straightenQuotes(cleanedText) : cleanedText, report: [...report.values()],
-    removedCount: [...report.values()].reduce((total, entry) => total + entry.count, 0), normalizedQuotes: quoteCount };
+  const quotes = normalizeQuotes ? normalizeProseQuotes(cleanedText, locale) : { text: cleanedText, count: 0 };
+  return { text: quotes.text, report: [...report.values()],
+    removedCount: [...report.values()].reduce((total, entry) => total + entry.count, 0), normalizedQuotes: quotes.count };
 }
 
-export function fixEmDashes(text: string, replacement: DashRule = 'comma', normalizeQuotes = false) {
+export function fixEmDashes(text: string, replacement: DashRule = 'comma', normalizeQuotes = false, locale: Locale = 'auto') {
   let dashCount = 0;
+  const sourceChinese = chinesePunctuationContext(text, locale);
   const isRange = (value: string, at: number) => /\d/.test(value[at - 1] ?? '') && /\d/.test(value[at + 1] ?? '');
   const adjusted = segment(text).map(part => {
     if (part.excluded) return part.text;
@@ -295,8 +397,10 @@ export function fixEmDashes(text: string, replacement: DashRule = 'comma', norma
         return ` (${inside.trim()}) `;
       },
     ) : part.text;
+    const inChinese = paired === part.text ? (at: number) => sourceChinese(part.start + at) : chinesePunctuationContext(paired, locale);
     return paired.replace(/[ \t]*([—–])[ \t]*([a-zA-Z])?/g, (whole, dash: string, letter: string | undefined, at: number) => {
       const dashAt = at + whole.indexOf(dash);
+      if (dash === '—' && (paired[dashAt - 1] === '—' || paired[dashAt + 1] === '—') && inChinese(dashAt)) return whole;
       if (dash === '–' && isRange(paired, dashAt)) return whole;
       dashCount++;
       const left = paired[at - 1] ?? '';
@@ -311,8 +415,8 @@ export function fixEmDashes(text: string, replacement: DashRule = 'comma', norma
       return `${/[,.!?;:]/.test(left) ? '' : mark}${gap}${replacement === 'period' ? letter?.toUpperCase() ?? '' : letter ?? ''}`;
     });
   }).join('');
-  const cleaned = normalizeQuotes ? straightenQuotes(adjusted) : adjusted;
-  return { text: cleaned, changes: { dashes: dashCount, quotes: normalizeQuotes ? [...adjusted.matchAll(quotePattern)].length : 0 } };
+  const quotes = normalizeQuotes ? normalizeProseQuotes(adjusted, locale) : { text: adjusted, count: 0 };
+  return { text: quotes.text, changes: { dashes: dashCount, quotes: quotes.count } };
 }
 
 export function stripAiMarkdown(text: string, keepParagraphs = true) {

@@ -3,6 +3,7 @@ import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday
 import './style.css';
 import type { Tell } from './lib/ai-tell-engine';
 import { buildEditorialPrompt } from './lib/editorial-prompt';
+import { extractVoiceFingerprint, MAX_VOICE_SAMPLE_LENGTH, type VoiceFingerprint } from './lib/voice-fingerprint';
 import { isRegister, registers, registerPresets, type Register } from './lib/editorial-rules';
 import { auditWriting, replacementEdit, rewriteAiTells } from './lib/rewrite-engine';
 import { mergeStyleRules, validateStyleRules, STYLE_GUIDE_KEY, type StyleRule } from './lib/style-guide';
@@ -43,6 +44,9 @@ let styleMessage = '';
 let previousEdit: string | null = null;
 let flagshipMarkdown = true;
 let artifactResult = false;
+let voiceSample = '';
+let voiceOpen = false;
+let voiceFingerprint: VoiceFingerprint | null = null;
 const hasResult = () => !!result || (flagship && (artifactResult || lastClean !== null));
 const active=()=>analysis.findings.filter(f=>!f.ignored);
 // Invisible characters are counted in statistics only and never rendered as inline marks in the editor.
@@ -88,6 +92,18 @@ function flagshipToolbar(has: boolean) {
     ${previousEdit !== null ? '<button id="undo-highlight">Undo last edit</button>' : ''}
     ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button id="discard-preview">Discard preview</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
     </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div>
+    <details class="voice-panel"${voiceOpen ? ' open' : ''}>
+      <summary>Match My Voice (optional) <span lang="zh-Hans">对齐我的文风（可选）</span></summary>
+      <label for="voice-sample">Your writing sample</label>
+      <textarea id="voice-sample" rows="3" maxlength="${MAX_VOICE_SAMPLE_LENGTH}" aria-describedby="voice-help" autocomplete="off" spellcheck="false"></textarea>
+      <p id="voice-help">Paste one or two paragraphs in English or Chinese. Only style measurements go into the prompt. The sample stays in this tab.</p>
+      <dl data-voice-metrics aria-live="polite">
+        <div><dt>Average sentence</dt><dd data-voice-average>—</dd></div>
+        <div><dt>Short sentences</dt><dd data-voice-short>—</dd></div>
+        <div><dt>Sentence length variation</dt><dd data-voice-variation>—</dd></div>
+        <div><dt>Dashes per 100</dt><dd data-voice-dashes>—</dd></div>
+      </dl>
+    </details>
     <details class="editorial-prompt" ${has && !stale ? '' : 'hidden'}><summary>Preview rewrite prompt</summary><pre tabindex="0" aria-label="Two-pass rewrite prompt"></pre></details></div>`;
 }
 function render(){
@@ -97,6 +113,9 @@ function render(){
  const pageNote='Remove AI tells, make text sound natural. Check formatting and writing patterns locally.';
  const existingGuide = flagship ? app.querySelector<HTMLDetailsElement>('#style-guide') : null;
  if (existingGuide) styleOpen = existingGuide.open;
+ const existingVoicePanel = flagship ? app.querySelector<HTMLDetailsElement>('.voice-panel') : null;
+ if (existingVoicePanel) voiceOpen = existingVoicePanel.open;
+ const focusedSample = existingVoicePanel?.querySelector<HTMLTextAreaElement>('textarea:focus');
  const promptOpen = flagship && !!app.querySelector<HTMLDetailsElement>('.editorial-prompt')?.open;
  const currentRewrite = artifactResult ? rewriteResult : null;
  const ae=document.activeElement as HTMLTextAreaElement|null; let refocus=false, selStart=0, selEnd=0, scrollTop=0; if(ae&&ae.id==='editor'&&typeof ae.setSelectionRange==='function'){refocus=true;selStart=ae.selectionStart;selEnd=ae.selectionEnd;scrollTop=ae.scrollTop;}
@@ -128,8 +147,14 @@ ${fileZone()}
  if(activeTab==='edit')renderBackdrop();
  const output=document.querySelector<HTMLElement>('#xray-output'); if(output)output.scrollTop=xrayScroll;
  bind();
+ if (focusedSample) {
+   const sample = app.querySelector<HTMLTextAreaElement>('#voice-sample');
+   sample?.focus({ preventScroll: true });
+   sample?.setSelectionRange(focusedSample.selectionStart, focusedSample.selectionEnd);
+   if (sample) sample.scrollTop = focusedSample.scrollTop;
+ }
  const promptPreview = flagship ? app.querySelector<HTMLDetailsElement>('.editorial-prompt') : null;
- if (promptOpen && promptPreview && tellAudit && !stale) {
+ if (promptOpen && promptPreview) {
    promptPreview.open = true;
    updatePromptPreview(promptPreview);
  }
@@ -172,7 +197,7 @@ function loadText(text:string,name=''){ artifactResult=false; previousEdit=null;
 // On a phone the pills and explanation fill the first screen, so after an explicit load the annotated text is
 // brought into view. Nothing scrolls on wider screens or unless the visitor asked for the load.
 function revealXray(){ if(typeof window==='undefined'||typeof window.matchMedia!=='function'||!window.matchMedia('(max-width: 767px)').matches)return; const behavior=window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'; document.querySelector<HTMLElement>('.panes')?.scrollIntoView?.({block:'start',behavior}); }
-function clearAll(){ artifactResult=false; previousEdit=null; original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; scan(); }
+function clearAll(){ artifactResult=false; previousEdit=null; original=''; sourceName=''; sourceSize=0; batch=[]; notice=''; result=''; lastClean=null; preview=false; ignored.clear(); xrayFocus=null; activeTab='edit'; voiceSample=''; voiceFingerprint=null; scan(); }
 function useExample(id:string){ const example=samples.find(e=>e.id===id); if(!example)return; sourceName=''; sourceSize=0; loadText(example.text);
   if (flagship) app.querySelector<HTMLButtonElement>(`[data-example="${id}"]`)?.focus({ preventScroll: true });
 }
@@ -286,7 +311,35 @@ function onCursor(){ const ed=document.querySelector<HTMLTextAreaElement>('#edit
 const hasFiles=(e:DragEvent)=>Array.from(e.dataTransfer?.types||[]).includes('Files');
 function updatePromptPreview(details: HTMLDetailsElement) {
   const preview = details.querySelector('pre');
-  if (preview && tellAudit && !stale) preview.textContent = buildEditorialPrompt(original, tellAudit);
+  if (preview && tellAudit && !stale) preview.textContent = buildEditorialPrompt(original, tellAudit, { voiceFingerprint });
+}
+
+function bindVoicePanel(promptPreview: HTMLDetailsElement | null) {
+  const panel = app.querySelector<HTMLDetailsElement>('.voice-panel');
+  const sample = panel?.querySelector<HTMLTextAreaElement>('#voice-sample');
+  if (!panel || !sample) return;
+  const renderMetrics = () => {
+    const voice = voiceFingerprint;
+    const unit = voice?.unit;
+    const values = {
+      average: voice && `${voice.averageSentenceLength.toFixed(1)} ${unit}`,
+      short: voice && `${Math.round(100 * voice.shortSentenceRatio)}%`,
+      variation: voice && `${voice.sentenceLengthDeviation.toFixed(1)} ${unit}`,
+      dashes: voice && `${voice.dashesPer100Units.toFixed(1)} / 100 ${unit}`,
+    };
+    for (const [key, value] of Object.entries(values)) {
+      const metric = panel.querySelector<HTMLElement>(`[data-voice-${key}]`)!;
+      if (metric.textContent !== (value ?? '—')) metric.textContent = value ?? '—';
+    }
+  };
+  sample.value = voiceSample;
+  renderMetrics();
+  sample.addEventListener('input', () => {
+    voiceSample = sample.value;
+    voiceFingerprint = extractVoiceFingerprint(voiceSample);
+    renderMetrics();
+    if (promptPreview?.open) updatePromptPreview(promptPreview);
+  });
 }
 
 function bindFlagship() {
@@ -336,12 +389,13 @@ function bindFlagship() {
     app.querySelector<HTMLSelectElement>('#editorial-register')?.focus({ preventScroll: true });
   });
   const promptPreview = app.querySelector<HTMLDetailsElement>('.editorial-prompt');
+  bindVoicePanel(promptPreview);
   promptPreview?.addEventListener('toggle', () => {
     if (promptPreview.open) updatePromptPreview(promptPreview);
   });
   app.querySelector('#copy-prompt')?.addEventListener('click', () => {
     if (!tellAudit || stale) return;
-    void copyText(buildEditorialPrompt(original, tellAudit), status, 'Humanizer prompt copied.');
+    void copyText(buildEditorialPrompt(original, tellAudit, { voiceFingerprint }), status, 'Humanizer prompt copied.');
   });
   app.querySelector('#copy-clean')?.addEventListener('click', () => void copyText(result, status, 'Clean text copied.'));
   app.querySelectorAll<HTMLButtonElement>('[data-download-as]').forEach(button => {

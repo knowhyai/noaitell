@@ -126,7 +126,28 @@ const { code } = await execFileP('node', [cli, '--bogus'], { cwd: skillRoot }).t
 assert.equal(code, 2, '未知参数应以退出码 2 报错');
 checks++;
 
-console.log(`✓ 一致性检查通过:${samples.length} 个共享样本 × analyze/ignored/clean×3/emojiSafeInvisible + 8 项 CLI 检查,共 ${checks} 项断言;skill 打包引擎与 web/src/engine 输出完全相同。`);
+const localCli = new URL('../../skills/noaitell/noaitell.mjs', import.meta.url).pathname;
+const runLocalStdin = (text, ...flags) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [localCli, 'audit', '-', ...flags]);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', chunk => stdout += chunk);
+  child.stderr.on('data', chunk => stderr += chunk);
+  child.on('error', reject);
+  child.on('close', status => status === 0 ? resolve(stdout) : reject(new Error(stderr)));
+  child.stdin.end(text);
+});
+const patch = 'diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1 +1,2 @@\n+# Return the result\n return result';
+const localAudit = JSON.parse(await runLocalStdin(patch, '--register', 'technical')).audit;
+assert.equal(localAudit.matches[0].ruleId, 'redundant-narrator-comment');
+assert.equal(localAudit.matches[0].line, 5);
+const localPrompt = await runLocalStdin('The pump ran for nine minutes.', '--register', 'technical', '--voice-sample', samplePath);
+assert.match(localPrompt, /Voice Anchor[\s\S]+Pass 2/);
+assert.ok(!localPrompt.includes(sampleText.trim()));
+await assert.rejects(runLocalStdin('Draft', '--voice-sample'), /Expected --voice-sample/);
+checks += 5;
+
+console.log(`✓ 一致性检查通过:${samples.length} 个共享样本及新旧 CLI 检查,共 ${checks} 项断言。`);
 } finally {
   rmSync(tmp, { force: true });
 }

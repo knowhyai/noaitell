@@ -158,17 +158,21 @@ it('keeps the four production payment and policy pages byte-for-byte equal to th
   }
 });
 
-// SHA-256 of the approved files at origin/main (d0cf5487).
+// SHA-256 of the approved files at origin/main (7a84e6b).
 it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => {
   const { createHash } = await import('node:crypto');
   const baseline = {
     'pricing/index.html': 'b08a4df0d10bf2d7b003a71f403d1277d64d88d0484f68496e9e14c4b447b29b',
     'refund/index.html': 'd89f549f9976c9f3576d89a92e2df5fe40f404d96fd0ea2e931f9ab9b596bb5b',
     'terms/index.html': '17d7408e96cfe268953df47e1e7edfbadd6a256e5857915271234979085b79d5',
+    'privacy/index.html': '824379a66b95dfde00273044cabfd254fa6b9ce369fa84170dd3ebe09e27aae1',
     'content/pages/pricing.json': 'e594fde7028dcb148dd2a123664c785a8f63ff330d831a489985dcfeb2c86604',
     'content/pages/refund.json': 'e1fcac1ea2f227a44ead030e841c21f17e46b1d81e55da1770c91291d3c1ca4d',
     'content/pages/terms.json': '02ce5340f2ade39a45c3e912a3cfd4e2c6394c08620ce88f3bfad93dcab209a6',
+    'content/pages/privacy.json': '8e815a9b95528db03053fb0693e86e7a134cea5c0b8941e1844e74ef4807dc51',
     'public/ads.txt': '12c6a5786aee791c469fc66a85cf7b5db8f91d47e54dc9be3370fababc081584',
+    'public/.well-known/waffo-verify.txt': '862e3582ad6943210790e94cd377d10bde3ad5ea5d1326dc0c15c258c25b7901',
+    'vite.config.ts': '55390b24949bf47bdf7e2dafa1fd66e1718d57915f874591c2ef675837df3c9e',
     'src/ads.ts': 'e6bd39d716acffe1ae38530aa9db8eb126dd2e7aafcd6aca00cbd75d269307b1',
     'src/site.ts': 'e5b238ae8969b1c6dfe4452f9fc545508cad68169f48f26300b8bc8b52dda53d',
     'scripts/consent.mjs': '66818c2d80a626bcc9297004c5c9313c6b4e334eb4e89175e8bade00330923fd',
@@ -186,4 +190,8 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
     expect(createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex'), path).toBe(digest);
   }
   expect(readFileSync(resolve(root, 'dist/ads.txt'))).toEqual(readFileSync(resolve(root, 'public/ads.txt')));
+  const siteAsset = /<script type="module" crossorigin src="(\/assets\/site-[^"]+\.js)"/.exec(built('privacy'))?.[1];
+  expect(siteAsset).toBeDefined();
+  expect(createHash('sha256').update(readFileSync(resolve(root, 'dist', '.' + siteAsset))).digest('hex'))
+    .toBe('b5292f8d8fc1683c3f9ce2987b58335e78bac4eab0c99822191a72d25bd545de');
 });

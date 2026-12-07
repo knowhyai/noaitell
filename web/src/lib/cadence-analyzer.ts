@@ -1,5 +1,6 @@
-import { segment, sentences } from '../engine/segments';
-import { auditAiTells, type Locale } from './ai-tell-engine';
+import { auditAiTells, editorialProse, type Locale } from './ai-tell-engine';
+import { editorialSentences } from './editorial-sentences';
+import type { Register } from './editorial-rules';
 
 const chineseOpeners = /^(此外|另外|同时|因此|首先|其次|最后|不过|但是|总之|我们|然而)/u;
 
@@ -8,11 +9,11 @@ export function analyzeReadabilityCadence(text: string, locale: Locale = 'auto')
   return cadenceFromRhythm(text, rhythm, locale);
 }
 
-export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale = 'auto') {
+export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale = 'auto', register: Register = 'general') {
   const segmenter = new Intl.Segmenter(locale === 'zh' ? 'zh' : 'en', { granularity: 'word' });
   const words = (value: string) => [...segmenter.segment(value)].filter(word => word.isWordLike);
-  const prose = segment(text).filter(part => !part.excluded);
-  const proseSentences = prose.flatMap(part => sentences(part.text, part.start)).filter(sentence => words(sentence.text).length);
+  const prose = editorialProse(text, register);
+  const proseSentences = prose.flatMap(part => editorialSentences(part.text, part.start)).filter(sentence => words(sentence.text).length);
   const starters = proseSentences.map(sentence => {
     const value = sentence.text.trimStart().replace(/^["“‘(]+/u, '');
     return chineseOpeners.exec(value)?.[0] ?? words(value)[0]?.segment.toLowerCase() ?? '';
@@ -28,7 +29,7 @@ export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditA
     triadPattern.test(sentence) || /[\p{Script=Han}]{1,12}、[\p{Script=Han}]{1,12}(?:、|和|及)[\p{Script=Han}]/u.test(sentence) ? [i + 1] : []);
   const paragraphs = text.split(/(?:\r?\n[ \t]*){2,}/).filter(paragraph => paragraph.trim()).map((paragraph, i) => {
     const paragraphWords = words(paragraph).length;
-    const sentenceCount = sentences(paragraph, 0).length;
+    const sentenceCount = editorialSentences(paragraph).length;
     return { paragraph: i + 1, words: paragraphWords, sentenceCount,
       overlong: paragraphWords >= 120 || (paragraphWords >= 65 && sentenceCount <= 2) };
   });

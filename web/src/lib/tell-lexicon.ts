@@ -38,6 +38,12 @@ export const chinese = [
   '打造新标杆', '焕发新活力', '构建新生态', '释放潜能', '推动落地', '形成合力', '夯实基础',
 ] as const;
 
+// These cues can serve a real rhetorical or domain purpose. Flag them for
+// review without supplying an automatic substitution.
+export const chineseReviewPhrases = [
+  '说实话', '先把结论放最前面', '换句话说', '值得关注的是', '范式转移', '护城河', '打破壁垒', '重塑生态',
+] as const;
+
 // Only standalone, mechanical alternatives are offered as one-click edits.
 export const simpleReplacements: ReadonlyMap<string, string> = new Map([
   ['leverage', 'use'], ['furthermore', 'also'], ['moreover', 'also'], ['additionally', 'also'],

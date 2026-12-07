@@ -25,3 +25,17 @@ units, paths, API names, compatibility claims, exact quotes, and code.
 
 In Pass 2 re-read the README or PR as its intended reader. If a factual
 gap remains, flag it for the author. Re-run the audit at the same register.
+
+## Code & PR Review Cleanup
+
+```sh
+git diff --no-ext-diff | node "<skill_dir>/noaitell.mjs" audit - --register technical
+node "<skill_dir>/noaitell.mjs" audit pr-description.md --register technical --prompt
+```
+
+- Review `redundant-narrator-comment` when a newly added `//` or `#` comment restates the adjacent operation. For example, `// Increment counter` directly above `counter++` is a cue. Preserve comments that describe intent, constraints, or an edge case.
+- Review `pr-claims` for unsupported promises in PR descriptions and README prose. Replace broad claims with the actual change, reason, and verification supported by the draft.
+- Review `decorative-emoji-headings` when three or more Markdown headings in a document start with decorative emoji. The matching headings contribute one score for the group. Review the full document if the diff omits other headings.
+- Read the audit's line numbers against the original input. In a unified diff, context can corroborate a cue and matches point to new lines. The audit gives review suggestions and leaves the patch intact.
+
+The rule design draws on [anti-slop](https://github.com/miqdadbadjuber/anti-slop) and [deslop](https://github.com/etodanik/deslop).

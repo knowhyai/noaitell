@@ -2,13 +2,15 @@ import { auditAiTells, cleanInvisibleChars, editorialProse, fixEmDashes, stripAi
 import { applyEdits, styleMatches, type StyleRule } from './style-guide';
 import { registerPresets, type Register, type StructuralId } from './editorial-rules';
 import { rewriteAlternatives } from './tell-lexicon';
+import { isUnifiedDiff } from './code-review';
+import { detectLanguage } from '../engine/segments';
 
 export const isCliché = (tell: Tell) => ['vocabulary', 'transition', 'chinese'].includes(tell.category);
 
 export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = [], register: Register = 'general') {
   const audit = auditAiTells(text, locale, true, register);
   const shells = audit.matches.filter(match => match.category === 'structural' && match.ruleId !== 'uniform-rhythm');
-  const prose = register === 'technical' && rules.length ? editorialProse(text, register) : null;
+  const prose = rules.length && (register === 'technical' || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
   let partIndex = 0;
   let shellIndex = 0;
   const custom = styleMatches(text, rules).filter(match => {
@@ -80,8 +82,8 @@ export interface RewriteOptions {
 }
 
 function cleanProse(text: string, options: RewriteOptions) {
-  const invisibles = cleanInvisibleChars(text, true);
-  const dashes = fixEmDashes(invisibles.text, options.emDashReplacement ?? 'comma');
+  const invisibles = cleanInvisibleChars(text, true, options.locale);
+  const dashes = fixEmDashes(invisibles.text, options.emDashReplacement ?? 'comma', false, options.locale);
   const normalized = dashes.text.replaceAll('…', '...');
   return {
     cleanedText: options.stripMarkdown ? stripAiMarkdown(normalized).text : normalized,
@@ -90,12 +92,14 @@ function cleanProse(text: string, options: RewriteOptions) {
 }
 
 export function cleanArtifacts(text: string, options: RewriteOptions = {}) {
+  if (isUnifiedDiff(text)) return { cleanedText: text, removedInvisibleCount: 0 };
   if (options.register !== 'technical') return cleanProse(text, options);
+  const locale = options.locale === 'zh' || detectLanguage(text) === 'zh' ? 'zh' : options.locale;
   let removedInvisibleCount = 0;
   let cursor = 0;
   let cleanedText = '';
   for (const part of editorialProse(text, 'technical')) {
-    const cleaned = cleanProse(part.text, { ...options, stripMarkdown: false });
+    const cleaned = cleanProse(part.text, { ...options, locale, stripMarkdown: false });
     const content = options.stripMarkdown && cleaned.cleanedText.trim()
       ? (cleaned.cleanedText.match(/^\s*/)?.[0] ?? '') + stripAiMarkdown(cleaned.cleanedText).text + (cleaned.cleanedText.match(/\s*$/)?.[0] ?? '')
       : cleaned.cleanedText;

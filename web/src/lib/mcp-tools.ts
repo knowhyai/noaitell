@@ -1,10 +1,11 @@
 import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type DashRule, type Locale, type Tone } from './ai-tell-engine';
 
 import { buildEditorialPrompt } from './editorial-prompt';
-import { registers, type Register } from './editorial-rules';
+import { registers, structureById, type Register, type StructuralId } from './editorial-rules';
 import { analyzeReadabilityCadence } from './cadence-analyzer';
 import { auditWriting, isCliché, replacementChoices, rewriteAiTells } from './rewrite-engine';
 import { checkStyleGuide, MAX_RULES, validateStyleRules, type StyleRule } from './style-guide';
+import { MAX_VOICE_SAMPLE_LENGTH } from './voice-fingerprint';
 
 export const MCP_MAX_TEXT = 24_000;
 export const MCP_SERVER = { name: 'com.noaitell/noaitell', version: '2.0.0' };
@@ -84,12 +85,14 @@ export const mcpTools = [
       name: { type: 'string', minLength: 1, maxLength: 200 }, text: textSchema,
     }, ['name', 'text']) }, locale: localeSchema }, ['documents']),
     ({ documents, locale }) => batchAudit(documents as { name: string; text: string }[], locale as Locale)),
-  defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare a two-pass editorial rewrite prompt from the draft’s observable cues.',
-    object({ text: textSchema, locale: localeSchema, register: registerSchema }, ['text']),
-    ({ text, locale, register }) => {
+  defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare a two-pass editorial rewrite prompt with optional style metrics from a writing sample.',
+    object({ text: textSchema, locale: localeSchema, register: registerSchema, voiceSample: {
+      type: 'string', maxLength: MAX_VOICE_SAMPLE_LENGTH, description: 'Optional author-approved writing sample. The prompt includes measured style traits only.',
+    } }, ['text']),
+    ({ text, locale, register, voiceSample }) => {
       const source = text as string;
       const audit = auditWriting(source, locale as Locale, [], register as Register);
-      return { prompt: buildEditorialPrompt(source, audit), language: audit.language, register: audit.register };
+      return { prompt: buildEditorialPrompt(source, audit, { voiceSample: voiceSample as string | undefined }), language: audit.language, register: audit.register };
     }, 'audit'),
 ];
 
@@ -108,6 +111,14 @@ function batchAudit(documents: { name: string; text: string }[], locale: Locale)
     }
     const actionItems = [...new Set(audit.matches.slice(0, 100).map(tell => {
       const [choice] = replacementChoices(tell);
+      if (locale === 'zh') {
+        const cite = `第 ${tell.line} 行`;
+        if (isCliché(tell)) return choice ? `${cite}，可考虑把「${tell.text}」改成「${choice}」。` : `${cite}，检查「${tell.text}」是否可以删去或写得更具体。`;
+        if (tell.category === 'invisible') return `${cite}，检查并清理意外混入的字符 ${tell.codePoint}。`;
+        if (tell.category === 'punctuation') return `${cite}，检查该标点是否有助于阅读。`;
+        const rule = tell.ruleId ? structureById[tell.ruleId as StructuralId] : undefined;
+        return rule?.guidanceZh ?? rule?.suggestion ?? `${cite}，结合上下文复核这处措辞。`;
+      }
       return isCliché(tell) ? `Line ${tell.line}: ${choice ? `Try “${choice}” for “${tell.text}”.` : `Review “${tell.text}” for removal.`}`
         : tell.suggestion;
     }))].slice(0, 5);
