@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { analyticsTags } from './analytics.mjs';
 it('emits nothing without configuration and rejects unsafe script IDs', () => {
  expect(analyticsTags()).toEqual([]);
@@ -13,12 +13,6 @@ it('generates configured verification and analytics tags', () => {
  expect(tags[2].children).toContain("gtag('config','G-TEST123'");
  expect(tags[3].children).toContain('https://www.clarity.ms/tag/');
 });
-it('encodes the email notification recipient, subject and body', async () => {
- vi.stubGlobal('document',{querySelector:()=>null});
- const {proNotificationURL}=await import('../src/site');
- const url=new URL(proNotificationURL('reader+news@example.com'));
- expect(url.pathname).toBe('noaitell@knowhy.net');
- expect(url.searchParams.get('subject')).toBe('Notify me: NoAITell Pro');
- expect(url.searchParams.get('body')).toContain('reader+news@example.com');
- vi.unstubAllGlobals();
+it('does not inject payment credentials via analytics configuration', () => {
+ expect(analyticsTags({ VITE_WAFFO_PRIVATE_KEY: 'dummy', VITE_PRO_SESSION_SECRET: 'dummy' })).toEqual([]);
 });

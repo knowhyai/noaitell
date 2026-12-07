@@ -1,3 +1,5 @@
+import { hasPro } from './pro-access';
+
 export const QUOTA_KEY = 'noaitell:quota:v1';
 export const DAILY_LIMIT = 3;
 export const WORD_LIMIT = 500;
@@ -16,6 +18,7 @@ export function usedToday(store: Store, now = new Date()): number {
 }
 export function consumeUse(text: string, store: Store, now = new Date()): { ok: boolean; message: string } {
   if (!text.trim()) return { ok: false, message: 'Paste some text first.' };
+  if (hasPro()) return { ok: true, message: '' };
   if (countWords(text) > WORD_LIMIT) return { ok: false, message: 'Free cleaning supports up to 500 words per use.' };
   const used = usedToday(store, now);
   if (used >= DAILY_LIMIT) return { ok: false, message: 'You have used today’s 3 free cleanings. Come back tomorrow.' };

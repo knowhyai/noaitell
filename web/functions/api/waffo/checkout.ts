@@ -1,37 +1,34 @@
-import { createClient, productFor } from '../../lib/waffo';
+import { createClient, isPlan, productFor, setting, verifyCheckoutProduct } from '../../lib/waffo';
+import { json, readFields } from '../../lib/payment-http';
 import type { Context } from '../../lib/platform';
 
-const reply = (error: string, status: number) => Response.json({ error }, {
-  status, headers: { 'Cache-Control': 'no-store' },
-});
-
 export async function onRequest({ request, env }: Context): Promise<Response> {
-  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } });
-  if (request.headers.get('Origin') !== new URL(request.url).origin) return reply('Invalid origin', 403);
-  if (!request.headers.get('Content-Type')?.startsWith('application/json')) return reply('Expected JSON', 415);
-  let input: unknown;
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405, { Allow: 'POST' });
+  const input = await readFields(request, ['plan']);
+  if (input instanceof Response) return input;
+  if (!isPlan(input.plan)) return json({ error: 'Choose day, monthly, or yearly' }, 400);
+
+  const productId = productFor(input.plan, env);
+  const storeId = setting(env, 'WAFFO_STORE_ID');
+  if (!productId || !storeId) return json({ error: 'This plan is temporarily unavailable.' }, 503);
+
   try {
-    const body = await request.text();
-    if (body.length > 1024) return reply('Request too large', 413);
-    input = JSON.parse(body);
-  } catch { return reply('Invalid JSON', 400); }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) return reply('Invalid checkout request', 400);
-  const data = input as Record<string, unknown>;
-  if (Object.keys(data).some(key => key !== 'plan') || typeof data.plan !== 'string' || !['monthly', 'day', 'yearly'].includes(data.plan)) {
-    return reply('Choose monthly, day, or yearly', 400);
-  }
-  const productId = productFor(data.plan, env);
-  if (!productId) return reply('This plan is not available yet', 503);
-  try {
-    const session = await createClient(env).checkout.createSession({
-      productId, currency: 'USD', successUrl: 'https://noaitell.com',
-      metadata: { noaitellPlan: data.plan },
+    const client = createClient(env);
+    await verifyCheckoutProduct(client, storeId, productId, input.plan);
+    const orderRef = `NAT_${crypto.randomUUID()}`;
+    const session = await client.checkout.anonymous.create({
+      productId, currency: 'USD', successUrl: 'https://noaitell.com/pricing/?checkout=success',
+      orderMerchantExternalId: orderRef, metadata: { noaitellPlan: input.plan },
     });
     const url = new URL(session.checkoutUrl);
-    if (url.protocol !== 'https:') throw new Error('Invalid checkout URL');
-    return Response.json({ checkoutUrl: url.href }, { headers: { 'Cache-Control': 'no-store' } });
+    if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        !['pancake.waffo.ai', 'checkout.waffo.ai'].includes(url.hostname) ||
+        [...url.searchParams].some(([key, value]) => key.toLowerCase() === 'test' && value.toLowerCase() === 'true')) {
+      throw new Error('Invalid checkout URL');
+    }
+    return json({ checkoutUrl: url.href, orderRef });
   } catch {
-    // SDK errors may contain request details. Never log or return them.
-    return reply('Checkout is temporarily unavailable. Please try again later.', 502);
+    // Upstream errors can contain signed request details.
+    return json({ error: 'Checkout is temporarily unavailable. Please try again later.' }, 502);
   }
 }
