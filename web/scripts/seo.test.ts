@@ -18,6 +18,7 @@ const ROUTES = [
   '/guides/zero-width-spaces-in-ai-text/',
   '/guides/',
   '/skill/',
+  '/about/', '/contact/', '/acceptable-use/',
   '/', '/ai-tell-checker/', '/ai-text-watermark-remover/', '/ai-watermark-checker/', '/chatgpt-watermark/', '/claude-watermark/', '/gemini-ai-watermark/', '/grok-watermark/', '/invisible-character-remover/', '/markdown-cleaner/', '/mcp/', '/png-prompt-viewer/', '/pricing/', '/privacy/', '/refund/', '/remove-ai-metadata/', '/remove-ai-watermark-from-text/', '/remove-c2pa/', '/remove-em-dashes/', '/synthid-detector/', '/terms/', '/textgrain/'];
 /** A canonical route: slash-separated lower-case words, each followed by a slash. */
 const CANONICAL_PATH = /^\/(?:[a-z0-9-]+\/)*$/;
@@ -40,7 +41,7 @@ const htmlFiles = walk(dist).filter(file => file.endsWith('.html'));
 const pages = htmlFiles.filter(file => !file.endsWith('404.html'));
 const textFiles = walk(dist).filter(file => /\.(html|xml|txt|json|svg)$/.test(file) || !extname(file));
 
-it('builds the 32 canonical routes and a 404 page', () => {
+it('builds the 35 canonical routes and a 404 page', () => {
   expect(pages.map(routeOf).sort()).toEqual([...ROUTES].sort());
   expect(htmlFiles.map(routeOf)).toContain('/404.html');
 });

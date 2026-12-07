@@ -32,6 +32,7 @@ it('ships social cards, contact details, real static tool content and matching F
   const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1] ?? '';
   expect(footer).toContain('mailto:noaitell@knowhy.net');
   expect(footer).toContain('NoAITell · Runs locally');
+  for (const slug of ['about', 'contact', 'acceptable-use']) expect(footer).toContain(`href="/${slug}/"`);
   expect(footer).not.toMatch(/https:\/\/[^\"]*knowhy\.net/);
   expect(html).not.toContain('Local cleaner loading');
   if(p.tool) {
@@ -50,7 +51,7 @@ it('ships social cards, contact details, real static tool content and matching F
     if(f.answerHtml) expect(f.answerHtml.replace(/<[^>]+>/g,'')).toBe(f.answer);}
   }
  }
- expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(32);
+ expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(35);
 });
 it('offers Free access, all Live plans and a purchase verification form', () => {
  const html=readFileSync(resolve(root,'dist/pricing/index.html'),'utf8');

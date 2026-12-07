@@ -4,7 +4,7 @@ import { analyticsTags } from './scripts/analytics.mjs';
 import { imageTool } from './scripts/image-workbench.mjs';
 import { extensionDownload } from './scripts/extension-download.mjs';
 import { resolve } from 'node:path';
-import { pages, generatePages, root, localePagePath } from './scripts/pages.mjs';
+import { pages, generatePages, root, localePagePath, watermarkTimelineSlugs } from './scripts/pages.mjs';
 generatePages();
 export default defineConfig(({ mode }) => ({
   plugins: [extensionDownload(resolve(root, '../extension')), {
@@ -13,11 +13,12 @@ export default defineConfig(({ mode }) => ({
       order: 'post',
       handler(html, context) {
         const env = loadEnv(mode, root, 'VITE_');
-        const image = imageTool(context.path.split('/').filter(Boolean)[0]);
+        const slug = context.path.split('/').filter(Boolean)[0];
+        const image = imageTool(slug);
         const localWorkbench = context.path === '/' || context.path === '/index.html';
         const tags: HtmlTagDescriptor[] = analyticsTags(image || localWorkbench ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
           .map(tag => ({ ...tag, injectTo: 'head' as const }));
-        if (localWorkbench) {
+        if (localWorkbench || watermarkTimelineSlugs.includes(slug)) {
           // Paint the HTML fallback only if the editor script cannot load.
           // The access fetch stays asynchronous and does not delay rendering.
           const workbench = context.bundle && Object.values(context.bundle).find(chunk =>
@@ -26,6 +27,8 @@ export default defineConfig(({ mode }) => ({
             const script = `<script type="module" crossorigin src="/${workbench.fileName}"`;
             html = html.replace(script, script.replace('type="module"', 'type="module" blocking="render"'));
           }
+        }
+        if (localWorkbench) {
           const accessSources = [
             'https://noaitell.com/api/waffo/access',
             'http://localhost:*/api/waffo/access',

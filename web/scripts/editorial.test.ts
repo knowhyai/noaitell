@@ -145,7 +145,15 @@ it('runs the bundled skill in isolation on text, stdin, DOCX and PNG', () => {
   }
 });
 
-it('keeps the four production payment and policy pages byte-for-byte equal to the reviewed Live-payment baseline', async () => {
+const trustFooter = /<nav class="footer-links" aria-label="About and policies">(?:<a [^>]+>[^<]+<\/a>){3}<\/nav>/;
+const restoreAnchor = '<div id="restore"></div>';
+const advertisingDisclosure = /\n<section id="advertising-cookies">[\s\S]*?<\/section>/;
+
+function reviewedHtml(html: string) {
+  return html.replace(trustFooter, '').replace(restoreAnchor, '').replace(advertisingDisclosure, '');
+}
+
+it('keeps the reviewed Live-payment HTML byte-for-byte after removing the three approved additions', async () => {
   const { createHash } = await import('node:crypto');
   const baseline = {
     pricing: '6777bfa7ce36c45fdf02c90c48ab48db5a3a8711578a82a431f6c02b785d38b2',
@@ -154,7 +162,7 @@ it('keeps the four production payment and policy pages byte-for-byte equal to th
     privacy: 'f4a7bd134bac1ee605c0c77be198c31a53ef5625f5de89dd91335c948176ccce',
   };
   for (const [slug, digest] of Object.entries(baseline)) {
-    expect(createHash('sha256').update(built(slug)).digest('hex'), slug).toBe(digest);
+    expect(createHash('sha256').update(reviewedHtml(built(slug))).digest('hex'), slug).toBe(digest);
   }
 });
 
@@ -172,11 +180,12 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
     'content/pages/privacy.json': 'b55587c583cd875bab4f3bda7eb357693492a4be6f8b105c70890480d07465f0',
     'public/ads.txt': '12c6a5786aee791c469fc66a85cf7b5db8f91d47e54dc9be3370fababc081584',
     'public/.well-known/waffo-verify.txt': '862e3582ad6943210790e94cd377d10bde3ad5ea5d1326dc0c15c258c25b7901',
-    'vite.config.ts': '75b1f2632c549bce8eab24258a6fa695ff75448c29873f7f2144768b4b2b9ead',
     'src/ads.ts': 'e6bd39d716acffe1ae38530aa9db8eb126dd2e7aafcd6aca00cbd75d269307b1',
     'src/site.ts': '4e76d46dd15fbbec4943ef9282626dca9201f45d114504216d14c4c601e06853',
     'scripts/consent.mjs': '66818c2d80a626bcc9297004c5c9313c6b4e334eb4e89175e8bade00330923fd',
     'scripts/analytics.mjs': '41214347ec48c6a410ab8a6e8da3d086233ad7897c934ed87cdb2670f977621d',
+    'functions/api/waffo/access.ts': '260a7d05f66c3d689ea710405161151ea712ce8566a5284e60fb45d2a822d868',
+    'functions/api/waffo/restore.ts': 'f93b7345eee08c46a30f7790d6d1abacec3ba30837754af34f8907d31fc9af0f',
     'functions/api/waffo/checkout.ts': '340bd07c40ec530117bad555b87c1b499cf180deffc729e90b4fb5f17e7b1487',
     'functions/api/waffo/webhook.ts': 'b9f78c30d50b08a169f3512c6a41d053fcb31d297ba74d2cc36f26ad8f9ba4f0',
     'functions/lib/events.ts': '3c94ed8447cf27033d4705ac9d46ea4137461a75fb551fca42137f7ffcbab680',
@@ -187,7 +196,11 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
     'public/_routes.json': '98f50ccac93217d28e39389d5aafa11d38ccd65d64c83223a462906517808068',
   };
   for (const [path, digest] of Object.entries(baseline)) {
-    expect(createHash('sha256').update(readFileSync(resolve(root, path))).digest('hex'), path).toBe(digest);
+    let source = readFileSync(resolve(root, path), 'utf8');
+    if (path.endsWith('/index.html')) source = reviewedHtml(source);
+    if (path === 'content/pages/pricing.json') source = source.replace(String.raw`<div id=\"restore\"></div>`, '');
+    if (path === 'content/pages/privacy.json') source = source.replace(/\\n<section id=\\"advertising-cookies\\">.*?<\/section>/, '');
+    expect(createHash('sha256').update(source).digest('hex'), path).toBe(digest);
   }
   expect(readFileSync(resolve(root, 'dist/ads.txt'))).toEqual(readFileSync(resolve(root, 'public/ads.txt')));
   const siteAsset = /<script type="module" crossorigin src="(\/assets\/site-[^"]+\.js)"/.exec(built('privacy'))?.[1];

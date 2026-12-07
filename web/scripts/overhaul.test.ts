@@ -22,14 +22,15 @@ it('validates the deployed server manifest against the official pinned MCP Regis
   });
 });
 
-it('ships no cross-site brand references outside the protected NoAITell support mailbox', () => {
+it('ships no cross-site brand references outside the NoAITell support mailbox and project repository', () => {
   const root = new URL(dist).pathname;
   const paths = readdirSync(root, { encoding: 'utf8', recursive: true });
   for (const path of paths.filter(path => /\.(?:html|js|css|svg|txt|xml|json)$/.test(path))) {
     const content = readFileSync(join(root, path), 'utf8')
       .replaceAll('noaitell@knowhy.net', '')
       // Exempt the exact installer command, which names this same repository.
-      .replaceAll('npx skills add knowhyai/noaitell', '');
+      .replaceAll('npx skills add knowhyai/noaitell', '')
+      .replace(/https:\/\/github\.com\/knowhyai\/noaitell(?:\/issues)?(?=")/g, '');
     expect(content, path).not.toMatch(/knowhy|uidesignmd|pixelartvfx/i);
   }
 });
