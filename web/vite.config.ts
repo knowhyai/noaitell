@@ -2,11 +2,12 @@ import { defineConfig } from 'vitest/config';
 import { loadEnv, type HtmlTagDescriptor } from 'vite';
 import { analyticsTags } from './scripts/analytics.mjs';
 import { imageTool } from './scripts/image-workbench.mjs';
+import { extensionDownload } from './scripts/extension-download.mjs';
 import { resolve } from 'node:path';
 import { pages, generatePages, root, localePagePath } from './scripts/pages.mjs';
 generatePages();
 export default defineConfig(({ mode }) => ({
-  plugins: [{
+  plugins: [extensionDownload(resolve(root, '../extension')), {
     name: 'page-privacy-and-analytics',
     transformIndexHtml: {
       order: 'post',

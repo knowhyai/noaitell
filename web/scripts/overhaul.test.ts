@@ -26,7 +26,10 @@ it('ships no cross-site brand references outside the protected NoAITell support 
   const root = new URL(dist).pathname;
   const paths = readdirSync(root, { encoding: 'utf8', recursive: true });
   for (const path of paths.filter(path => /\.(?:html|js|css|svg|txt|xml|json)$/.test(path))) {
-    const content = readFileSync(join(root, path), 'utf8').replaceAll('noaitell@knowhy.net', '');
+    const content = readFileSync(join(root, path), 'utf8')
+      .replaceAll('noaitell@knowhy.net', '')
+      // Exempt the exact installer command, which names this same repository.
+      .replaceAll('npx skills add knowhyai/noaitell', '');
     expect(content, path).not.toMatch(/knowhy|uidesignmd|pixelartvfx/i);
   }
 });

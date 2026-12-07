@@ -21,6 +21,19 @@ NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI form
 - [PNG Prompt Viewer](https://noaitell.com/png-prompt-viewer/): Read and copy Stable Diffusion parameters and ComfyUI workflows.
 - [C2PA Checker & Remover](https://noaitell.com/remove-c2pa/): Find and remove embedded Content Credentials and AI metadata. Pixel-level watermarks such as SynthID remain.
 
+## Editorial guides and local skill
+
+- [Guides](https://noaitell.com/guides/): Technical reading for image provenance, Unicode, documents and editorial review.
+- [C2PA in PNG, JPEG and WebP](https://noaitell.com/guides/remove-c2pa-content-credentials/): Locate container manifests and verify a lossless derivative.
+- [PNG AI metadata](https://noaitell.com/guides/comfyui-stable-diffusion-png-metadata/): Read text chunk layouts and generation fields.
+- [Invisible Unicode characters](https://noaitell.com/guides/zero-width-spaces-in-ai-text/): Inspect ZWSP, BOM, NBSP and soft hyphens at byte level.
+- [Em dashes and cadence](https://noaitell.com/guides/fix-chatgpt-em-dashes-and-punctuation/): Review the pause, the sentence and the meaning before replacing punctuation.
+- [DOCX cleanup](https://noaitell.com/guides/clean-word-docx-without-breaking-styles/): Preserve Word styles, headings, tables and relationships.
+- [GitHub editorial checklist](https://noaitell.com/guides/ai-slop-checklist-github-prs-readmes/): Verify PR descriptions, README examples and release notes.
+- [Writing patterns and sentence rhythm](https://noaitell.com/guides/ai-writing-tells-beyond-delve/): Interpret burstiness, repeated openers and three-item lists.
+- [Metadata and image watermarks](https://noaitell.com/guides/metadata-vs-synthid-watermarks/): Understand where metadata ends and pixel signals begin.
+- [Local Agent Skill and Chrome Extension](https://noaitell.com/skill/): Install with `npx skills add knowhyai/noaitell`, download the unpacked Chrome extension, or open a browser tool.
+
 ## Key Pages
 
 - [AI Text Cleaner (Homepage)](https://noaitell.com/): Interactive local cleaner and writing-pattern inspector.

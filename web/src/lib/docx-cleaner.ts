@@ -13,6 +13,12 @@ const separators = new Set(['br', 'cr', 'tab', 'ptab', 'drawing', 'pict', 'objec
 const MAX_EXPANDED_BYTES = 24 * 1024 * 1024;
 const encoder = new TextEncoder();
 
+function* childElements(parent: Element): Iterable<Element> {
+  for (let child = parent.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 1) yield child as Element;
+  }
+}
+
 function textGroups(doc: XMLDocument) {
   const namespace = doc.documentElement.namespaceURI;
   if (!namespace || !WORD_NAMESPACES.includes(namespace)) throw new Error('This is not a Word XML part.');
@@ -25,9 +31,9 @@ function textGroups(doc: XMLDocument) {
         if (element.localName === 'p' || separators.has(element.localName)) { flush(); return; }
         if (element.localName === 't') { group.push(element); return; }
       }
-      for (const child of element.children) walk(child);
+      for (const child of childElements(element)) walk(child);
     };
-    for (const child of paragraph.children) walk(child);
+    for (const child of childElements(paragraph)) walk(child);
     flush();
   }
   return groups;
@@ -35,7 +41,7 @@ function textGroups(doc: XMLDocument) {
 
 const groupText = (nodes: Element[]) => nodes.map(node => node.textContent ?? '').join('');
 
-export function readDocx(bytes: Uint8Array) {
+export function readDocx(bytes: Uint8Array, parser: Pick<DOMParser, 'parseFromString'> = new DOMParser()) {
   let expanded = 0;
   let entries = 0;
   const names = new Set<string>();
@@ -52,7 +58,6 @@ export function readDocx(bytes: Uint8Array) {
   if (!Object.hasOwn(files, 'word/document.xml') || !Object.hasOwn(files, '[Content_Types].xml')) {
     throw new Error('A Word document must contain word/document.xml and [Content_Types].xml.');
   }
-  const parser = new DOMParser();
   const parts = Object.entries(files).filter(([name]) => editablePart.test(name)).map(([name, data]) => {
     const littleEndian = data[0] === 0xff && data[1] === 0xfe || data[0] === 0x3c && data[1] === 0;
     const bigEndian = data[0] === 0xfe && data[1] === 0xff || data[0] === 0 && data[1] === 0x3c;
@@ -116,11 +121,11 @@ function artifactEdits(before: string, after: string) {
   return edits;
 }
 
-export function cleanDocx(input: ReturnType<typeof readDocx>, options: RewriteOptions = {}) {
+export function cleanDocx(input: ReturnType<typeof readDocx>, options: RewriteOptions = {},
+  serializer: Pick<XMLSerializer, 'serializeToString'> = new XMLSerializer(), zipMtime?: Date) {
   let removedInvisibleCount = 0;
   let replacementCount = 0;
   const files = { ...input.files };
-  const serializer = new XMLSerializer();
   const before = auditWriting(input.text, options.locale, options.customRules);
   const resultText: string[] = [];
   for (const part of input.parts) {
@@ -141,7 +146,7 @@ export function cleanDocx(input: ReturnType<typeof readDocx>, options: RewriteOp
     }
     if (changed) files[part.name] = encoder.encode(serializer.serializeToString(doc));
   }
-  return { bytes: zipSync(files), beforeScore: before.score,
+  return { bytes: zipSync(files, zipMtime ? { mtime: zipMtime } : undefined), beforeScore: before.score,
     afterScore: auditWriting(resultText.join('\n'), options.locale, options.customRules).score, removedInvisibleCount, replacementCount };
 }
 

@@ -1,0 +1,24 @@
+{
+  "topic": "Text & editing",
+  "title": "AI writing tells beyond “Delve” and “Tapestry” | NoAITell",
+  "h1": "AI writing tells beyond “Delve” and “Tapestry”",
+  "description": "Read sentence burstiness, repeated openers, and three-part lists as editorial clues you can check in context.",
+  "toolLink": {
+    "href": "/ai-tell-checker/",
+    "label": "Open AI Tell Checker"
+  },
+  "faqs": [
+    {
+      "question": "What does sentence burstiness measure here?",
+      "answer": "The cadence analyzer divides the standard deviation of sentence word counts by their mean. This describes variation in sentence lengths in the supplied text."
+    },
+    {
+      "question": "Should I remove every three-item list?",
+      "answer": "No. A three-item list can be the clearest way to name three real requirements. Examine whether the items describe distinct things that the reader needs."
+    },
+    {
+      "question": "Can a cadence report verify authorship?",
+      "answer": "No. It describes characteristics of the supplied draft. Genre, sample length, source formatting and editing all affect the result."
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "topic": "Images & provenance",
+  "title": "Container metadata vs pixel-level watermarks such as SynthID | NoAITell",
+  "h1": "Container metadata vs pixel-level watermarks such as SynthID",
+  "description": "Verify a metadata scrub at the container level and understand what the same bytes can tell you about a pixel watermark.",
+  "toolLink": {
+    "href": "/remove-ai-metadata/",
+    "label": "Open Image Metadata Studio"
+  },
+  "faqs": [
+    {
+      "question": "Can stripping EXIF, XMP or C2PA remove Google SynthID from image pixels?",
+      "answer": "No. A container scrub that preserves the encoded image data does not change the signal carried in the image itself."
+    },
+    {
+      "question": "What does an empty metadata inspection prove?",
+      "answer": "It shows that the inspector found no supported fields in the reviewed copy. It does not establish origin, ownership, or absence of an embedded pixel signal."
+    },
+    {
+      "question": "Can a change in image appearance happen after a lossless scrub?",
+      "answer": "Yes. Removing orientation or color interpretation metadata can change presentation even if the encoded samples are preserved."
+    }
+  ]
+}

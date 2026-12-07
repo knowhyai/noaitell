@@ -5,12 +5,15 @@ const tools = [
   ['/remove-c2pa/', 'Remove C2PA'],
   ['/markdown-cleaner/', 'Markdown Cleaner'],
   ['/mcp/', 'MCP'],
+  ['/skill/', 'Local Agent Skill'],
 ];
 
 export function toolNavigation(path) {
   return `<details class="tools-nav"><summary>Tools</summary><ul>${tools.map(([url, title]) =>
     `<li><a href="${url}"${url === path ? ' aria-current="page"' : ''}>${title}</a></li>`).join('')}
-    <li><a href="/#tool-directory">All guides</a></li></ul></details>`;
+    <li><a href="/guides/">Editorial Guides</a></li>
+    <li class="tools-nav-mobile"><a href="/pricing/">Pricing</a></li>
+    <li class="tools-nav-mobile"><a href="/privacy/">Privacy</a></li></ul></details>`;
 }
 
 export const imageTool = slug => ['remove-ai-metadata', 'png-prompt-viewer', 'remove-c2pa'].includes(slug);

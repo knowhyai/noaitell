@@ -1,0 +1,94 @@
+.editorial-intro {
+  display: block;
+  margin-top: clamp(20px, 5vw, 66px);
+  padding-bottom: clamp(20px, 3vw, 36px);
+  border-bottom: 1px solid var(--border);
+}
+.editorial-intro h1 { max-width: 25ch; font-size: clamp(32px, 4.4vw, 61px); }
+.editorial-intro > p { max-width: 63ch; margin-top: 14px; }
+.editorial-intro .guide-topic { margin: 0 0 12px; color: var(--muted); font: 500 13px/1.5 var(--font); }
+.guide-topic a { color: var(--accent); }
+.editorial-content { margin-top: 0; }
+.editorial-content > .guide-group { margin: 28px 0 42px; }
+.guide-group > h2 { font-size: clamp(22px, 3vw, 30px); }
+.editorial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.editorial-grid > li { display: flex; margin: 0; min-width: 0; }
+.editorial-content .editorial-card {
+  display: block;
+  width: 100%;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  text-decoration: none;
+}
+.editorial-card:hover { border-color: var(--accent); }
+.editorial-card h3 { margin: 0; font: 600 21px/1.33 var(--serif); }
+.editorial-card h3 span { color: var(--accent); font: 500 15px/1 var(--font); }
+.editorial-card p { margin: 8px 0 0; font-size: 15px; line-height: 1.55; }
+.guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 245px);
+  gap: clamp(24px, 5vw, 72px);
+  align-items: start;
+}
+.guide-rail {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 14px;
+}
+.guide-rail h2 { margin: 18px 0 6px; font: 700 14px/1.4 var(--font); }
+.guide-rail ul { list-style: none; margin: 0; padding: 0; }
+.guide-rail li { margin: 0; }
+.guide-rail a { display: inline-block; padding-block: 4px; line-height: 1.42; }
+.guide-column { grid-column: 1; grid-row: 1; min-width: 0; }
+.guide-prose { max-width: 70ch; }
+.guide-prose p { max-width: none; margin: 0 0 1.1em; font-size: clamp(16px, 1.45vw, 18px); line-height: 1.7; }
+.guide-prose h2 { margin: 1.5em 0 .5em; font-size: clamp(23px, 3.4vw, 35px); scroll-margin-top: 18px; }
+.guide-prose h2:first-child { margin-top: 0; }
+.guide-prose li { margin-block: .5em; }
+.guide-prose code, .skill-details code { overflow-wrap: anywhere; }
+.guide-prose pre, .skill-details pre {
+  margin-block: 16px 22px;
+  padding: 14px;
+  overflow: auto;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.guide-prose pre code, .skill-details pre code { overflow-wrap: normal; }
+.guide-prose table { width: 100%; border-collapse: collapse; margin-block: 16px 22px; font-size: .92em; }
+.guide-prose caption { padding-bottom: 6px; text-align: left; color: var(--muted); }
+.guide-prose th, .guide-prose td { border: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.guide-prose th { background: var(--surface-subtle); color: var(--text); }
+.guide-column .faq { margin-top: 40px; }
+.editorial-content > .skill-install { margin-block: 24px 38px; padding: clamp(14px, 3vw, 28px); background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.install-command { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.install-command code { padding: 10px; background: var(--surface-subtle); border-radius: 6px; font-size: clamp(12px, 2vw, 16px); overflow-wrap: anywhere; }
+.install-command button { min-height: 44px; }
+.skill-install p:last-child { margin-bottom: 0; }
+.skill-install [data-copy-result]:empty { display: none; }
+.skill-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.site-nav a[aria-current="page"] { color: var(--accent); }
+@media (max-width: 740px) {
+  .guide-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .guide-column, .guide-rail { grid-column: auto; grid-row: auto; }
+  .guide-rail { padding: 12px; }
+}
+@media (max-width: 520px) {
+  .skill-grid { grid-template-columns: minmax(0, 1fr); }
+  .editorial-card h3 { font-size: 19px; }
+  .editorial-content .editorial-card { padding: 15px; }
+}

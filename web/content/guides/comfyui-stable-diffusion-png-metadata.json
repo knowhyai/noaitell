@@ -1,0 +1,24 @@
+{
+  "topic": "Images & provenance",
+  "title": "Inside PNG AI metadata from ComfyUI, Automatic1111 and Midjourney | NoAITell",
+  "h1": "Inside PNG AI metadata from ComfyUI, Automatic1111 and Midjourney",
+  "description": "Read PNG text chunks, recover useful generation settings, and make sense of images with no readable prompt.",
+  "toolLink": {
+    "href": "/png-prompt-viewer/",
+    "label": "Open PNG Prompt Viewer"
+  },
+  "faqs": [
+    {
+      "question": "Can I recover a ComfyUI workflow from every PNG?",
+      "answer": "Only files that retain the workflow field can restore that saved graph. An execution prompt alone can describe some inputs without preserving the editable canvas."
+    },
+    {
+      "question": "Why does a Midjourney PNG have no prompt field?",
+      "answer": "There is no common PNG prompt schema across generators. If the file has no prompt field, check the authorized job record or export context."
+    },
+    {
+      "question": "What if the text chunk is compressed?",
+      "answer": "A PNG zTXt chunk uses zlib compression. An iTXt chunk can also be compressed when its compression flag is set. Decode the chunk structure before reading the payload."
+    }
+  ]
+}

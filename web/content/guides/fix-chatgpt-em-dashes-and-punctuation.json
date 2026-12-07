@@ -1,0 +1,24 @@
+{
+  "topic": "Text & editing",
+  "title": "Why AI drafts overuse em dashes and how editors fix cadence | NoAITell",
+  "h1": "Why AI drafts overuse em dashes and how editors fix cadence",
+  "description": "Diagnose repeated interruptions and choose punctuation that keeps the claim, the timing, and the author's voice clear.",
+  "toolLink": {
+    "href": "/remove-em-dashes/",
+    "label": "Open Remove Em Dashes"
+  },
+  "faqs": [
+    {
+      "question": "Should I replace every em dash with a comma?",
+      "answer": "No. The material after an em dash may be a complete sentence, an interruption, or a restatement. A comma can create a splice or change how the reader attaches the phrase."
+    },
+    {
+      "question": "Does a high dash count show that ChatGPT wrote a draft?",
+      "answer": "No. A dash count describes punctuation choices. Genre, house style and individual habits all affect it."
+    },
+    {
+      "question": "Can I preserve dashes inside quotations?",
+      "answer": "Yes. Review quotations and transcribed dialogue separately. Preserve source punctuation when accuracy requires it."
+    }
+  ]
+}

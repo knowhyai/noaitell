@@ -7,5 +7,8 @@
     "build": "node scripts/build.mjs",
     "test": "node test/smoke.mjs"
   },
-  "devDependencies": { "esbuild": "^0.25.0" }
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "esbuild": "^0.25.0"
+  }
 }

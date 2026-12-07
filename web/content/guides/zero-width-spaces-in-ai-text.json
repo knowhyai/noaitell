@@ -1,0 +1,24 @@
+{
+  "topic": "Text & editing",
+  "title": "Invisible Unicode characters in copied AI text | NoAITell",
+  "h1": "Invisible Unicode characters in copied AI text",
+  "description": "Find ZWSP, BOM, NBSP and soft hyphens using UTF-8 bytes and code points, then decide what to keep.",
+  "toolLink": {
+    "href": "/invisible-character-remover/",
+    "label": "Open Invisible Character Remover"
+  },
+  "faqs": [
+    {
+      "question": "Why does a word look right but fail an exact match?",
+      "answer": "An invisible character can split its code-point sequence, or a lookalike space can replace an ordinary ASCII space. Inspect both strings and compare their offsets."
+    },
+    {
+      "question": "Is a leading BOM always safe to remove?",
+      "answer": "It depends on the encoding and import contract. A UTF-8 BOM can be optional for one reader and required by another workflow. A UTF-16 BOM can identify byte order."
+    },
+    {
+      "question": "Is U+200D always a paste artifact?",
+      "answer": "No. A zero-width joiner can join emoji sequences and influence shaping in some scripts. Preserve it when it carries that meaning."
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "topic": "Documents & repositories",
+  "title": "A maintainer's checklist for GitHub PRs, READMEs and release notes | NoAITell",
+  "h1": "A maintainer's checklist for GitHub PRs, READMEs and release notes",
+  "description": "Replace vague claims with changed behavior, real commands, test evidence, and the upgrade details readers need.",
+  "toolLink": {
+    "href": "/ai-tell-checker/",
+    "label": "Open AI Tell Checker"
+  },
+  "faqs": [
+    {
+      "question": "Should I block a pull request because its description has a high tell score?",
+      "answer": "No. Use the findings to choose passages to read. Review the patch against its claims and require evidence for behavior that matters."
+    },
+    {
+      "question": "What is the shortest useful test report in a PR?",
+      "answer": "Give the exact command, the configuration that matters, the observed result, and the unverified path if it affects the change."
+    },
+    {
+      "question": "Can I audit a private Git diff locally?",
+      "answer": "Yes. Pipe a local diff into the agent skill script or paste the portion you want to inspect into the browser workbench. Review any sensitive material before including it in a public PR."
+    }
+  ]
+}

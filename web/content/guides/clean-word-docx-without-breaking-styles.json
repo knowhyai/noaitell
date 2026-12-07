@@ -1,0 +1,24 @@
+{
+  "topic": "Documents & repositories",
+  "title": "How to clean a Word DOCX without losing styles, tables or headings | NoAITell",
+  "h1": "How to clean a Word DOCX without losing styles, tables or headings",
+  "description": "Follow edits through WordprocessingML runs and verify that the document you return still works in Word.",
+  "toolLink": {
+    "href": "/#app",
+    "label": "Open Browser Workbench"
+  },
+  "faqs": [
+    {
+      "question": "Will pasting the whole document through a Markdown cleaner preserve my Word styles?",
+      "answer": "Plain-text cleanup discards the object structure that carries styles. For styled documents, edit text in place within a copy of the DOCX and verify the structure in Word."
+    },
+    {
+      "question": "Why can one word span more than one XML element?",
+      "answer": "Word can split text into multiple runs for formatting, proofing, field boundaries, or revisions. A visual word is not necessarily a single XML text node."
+    },
+    {
+      "question": "Does a repackaged DOCX preserve its digital signature?",
+      "answer": "An edit or a package rewrite can invalidate a signature. Preserve the signed original and arrange for any required signatures on the derivative."
+    }
+  ]
+}
