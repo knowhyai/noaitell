@@ -13,7 +13,7 @@ await build({
 });
 
 await build({
-  entryPoints: ['../web/src/engine/index.ts'],
+  entryPoints: ['src/engine.ts'],
   outfile: 'engine.js',
   format: 'esm',
   platform: 'neutral',

@@ -95,9 +95,9 @@
 
   // ../web/src/engine/segments.ts
   function detectLanguage(text) {
-    const chinese = text.match(/[\u3400-\u9fff]/g)?.length || 0;
+    const chinese2 = text.match(/[\u3400-\u9fff]/g)?.length || 0;
     const latin = text.match(new RegExp("\\p{Script=Latin}", "gu"))?.length || 0;
-    return chinese > latin ? "zh" : "en";
+    return chinese2 > latin ? "zh" : "en";
   }
   function segment(text) {
     const parts = [];
@@ -199,6 +199,50 @@
       if ((char === "‌" || char === "‍") && meaningfulJoiner(text, index)) return char;
       return spaceLike.test(char) ? " " : "";
     });
+  }
+  var codePoint = (char) => "U+" + (char.codePointAt(0) || 0).toString(16).toUpperCase().padStart(4, "0");
+  var catalogue = {
+    160: ["NBSP", "No-break space"],
+    173: ["SHY", "Soft hyphen"],
+    8192: ["EN QUAD", "En quad"],
+    8193: ["EM QUAD", "Em quad"],
+    8194: ["EN SP", "En space"],
+    8195: ["EM SP", "Em space"],
+    8196: ["3/M SP", "Three-per-em space"],
+    8197: ["4/M SP", "Four-per-em space"],
+    8198: ["6/M SP", "Six-per-em space"],
+    8199: ["FIG SP", "Figure space"],
+    8200: ["PUNCT SP", "Punctuation space"],
+    8201: ["THIN SP", "Thin space"],
+    8202: ["HAIR SP", "Hair space"],
+    8203: ["ZWSP", "Zero width space"],
+    8204: ["ZWNJ", "Zero width non-joiner"],
+    8205: ["ZWJ", "Zero width joiner"],
+    8206: ["LRM", "Left-to-right mark"],
+    8207: ["RLM", "Right-to-left mark"],
+    8234: ["LRE", "Left-to-right embedding"],
+    8235: ["RLE", "Right-to-left embedding"],
+    8236: ["PDF", "Pop directional formatting"],
+    8237: ["LRO", "Left-to-right override"],
+    8238: ["RLO", "Right-to-left override"],
+    8239: ["NNBSP", "Narrow no-break space"],
+    8288: ["WJ", "Word joiner"],
+    8294: ["LRI", "Left-to-right isolate"],
+    8295: ["RLI", "Right-to-left isolate"],
+    8296: ["FSI", "First strong isolate"],
+    8297: ["PDI", "Pop directional isolate"],
+    12288: ["IDEO SP", "Ideographic space"],
+    65279: ["BOM", "Byte order mark"]
+  };
+  function describeInvisible(text) {
+    if (text === microsoftMark) return { label: "MSWM", name: "Microsoft watermark sequence", group: "watermark", codePoints: [...microsoftMark].map(codePoint) };
+    const entry = catalogue[text.codePointAt(0)];
+    return {
+      label: entry?.[0] ?? codePoint(text),
+      name: entry?.[1] ?? "Invisible or special character",
+      group: spaceLike.test(text) ? "space" : "invisible",
+      codePoints: [...text].map(codePoint)
+    };
   }
   function mixedWord(word) {
     return [new RegExp("\\p{Script=Latin}", "u"), new RegExp("\\p{Script=Cyrillic}", "u"), new RegExp("\\p{Script=Greek}", "u")].filter((script) => script.test(word)).length > 1;
@@ -541,7 +585,756 @@
     return result2;
   }
 
+  // ../web/src/lib/tell-lexicon.ts
+  var vocabulary = [
+    "delve",
+    "tapestry",
+    "pivotal",
+    "testament",
+    "realm",
+    "landscape",
+    "underscore",
+    "foster",
+    "navigate the complexities",
+    "game-changer",
+    "seamless",
+    "leverage",
+    "robust",
+    "holistic",
+    "synergy",
+    "paradigm shift",
+    "unprecedented",
+    "cutting-edge",
+    "groundbreaking",
+    "revolutionary",
+    "transformative",
+    "trailblazing",
+    "innovative solutions",
+    "unlock the potential",
+    "unlock new possibilities",
+    "harness the power",
+    "a wealth of",
+    "a myriad of",
+    "plethora",
+    "multifaceted",
+    "nuanced understanding",
+    "meticulously",
+    "unwavering commitment",
+    "profound impact",
+    "lasting impact",
+    "far-reaching implications",
+    "driving force",
+    "dynamic interplay",
+    "rich tapestry",
+    "ever-evolving",
+    "rapidly evolving",
+    "intricate web",
+    "bridge the gap",
+    "break down silos",
+    "move the needle",
+    "shift the needle",
+    "raise the bar",
+    "set the stage",
+    "drive meaningful change",
+    "across the board",
+    "future-proof",
+    "laser-focused",
+    "results-driven",
+    "scalable solutions",
+    "tailored solutions",
+    "actionable insights",
+    "strategic imperative",
+    "key enabler",
+    "critical juncture",
+    "cornerstone",
+    "beacon",
+    "crucible",
+    "usher in",
+    "elevate your",
+    "empower individuals",
+    "maximize impact",
+    "enhance efficiency",
+    "streamline workflows",
+    "optimize outcomes",
+    "seamlessly integrate",
+    "reimagine the future",
+    "unleash creativity",
+    "fuel growth",
+    "full potential",
+    "vital role",
+    "unique blend"
+  ];
+  var transitions = [
+    "it's worth noting that",
+    "it's worth noting",
+    "it is worth noting that",
+    "it is important to note that",
+    "it is important to note",
+    "in today's fast-paced world",
+    "in today's digital age",
+    "let's dive in",
+    "let's dive into",
+    "let's unpack",
+    "here's the catch",
+    "here's the thing",
+    "at the end of the day",
+    "in conclusion",
+    "furthermore",
+    "moreover",
+    "additionally",
+    "in summary",
+    "to sum up",
+    "all things considered",
+    "as we have seen",
+    "as we move forward",
+    "with that in mind",
+    "having said that",
+    "that being said",
+    "with this in mind",
+    "looking ahead",
+    "needless to say",
+    "it goes without saying",
+    "as a matter of fact",
+    "from a broader perspective",
+    "in the grand scheme of things",
+    "in this day and age",
+    "in an era where",
+    "fast forward to today",
+    "the bottom line is",
+    "the reality is",
+    "the question is",
+    "the key takeaway is",
+    "one thing is clear",
+    "the fact of the matter is",
+    "on a deeper level",
+    "at its core",
+    "in essence",
+    "across a range of",
+    "by the same token",
+    "in light of this",
+    "it bears repeating",
+    "to put it simply"
+  ];
+  var chinese = [
+    "赋能",
+    "抓手",
+    "破局",
+    "深度剖析",
+    "全方位",
+    "值得注意的是",
+    "总而言之",
+    "不可否认的是",
+    "毫无疑问",
+    "持续发力",
+    "提质增效",
+    "行稳致远",
+    "协同推进",
+    "精准施策",
+    "统筹兼顾",
+    "多维度",
+    "多层次",
+    "全面提升",
+    "深度融合",
+    "创新驱动",
+    "生态闭环",
+    "降本增效",
+    "底层逻辑",
+    "顶层设计",
+    "核心引擎",
+    "重塑格局",
+    "数字化转型",
+    "高质量发展",
+    "守正创新",
+    "双向奔赴",
+    "聚势而为",
+    "锚定目标",
+    "同频共振",
+    "从某种意义上来说",
+    "毋庸置疑",
+    "显而易见",
+    "综上所述",
+    "由此可见",
+    "不难发现",
+    "随着时代的发展",
+    "在当今时代",
+    "立足当下",
+    "展望未来",
+    "注入新动能",
+    "迎来新机遇",
+    "开启新篇章",
+    "迈上新台阶",
+    "打造新标杆",
+    "焕发新活力",
+    "构建新生态",
+    "释放潜能",
+    "推动落地",
+    "形成合力",
+    "夯实基础"
+  ];
+  var simpleReplacements = /* @__PURE__ */ new Map([
+    ["leverage", "use"],
+    ["furthermore", "also"],
+    ["moreover", "also"],
+    ["additionally", "also"],
+    ["全方位", "全面"],
+    ["深度剖析", "分析"]
+  ]);
+  var expandedVocabulary = [...vocabulary, "delve into", "rich tapestry of"];
+  var expandedChinese = [...chinese, "具体来说", "在此背景下"];
+
+  // ../web/src/lib/editorial-rules.ts
+  var registers = ["general", "technical", "editorial", "social"];
+  var isRegister = (value) => registers.some((register2) => register2 === value);
+  var registerPresets = {
+    general: {
+      label: "General",
+      lexical: 4,
+      structure: 5,
+      setup: 5,
+      steps: 5,
+      cadence: 5,
+      engagement: 5,
+      en: "Use a plain, balanced voice appropriate to the audience.",
+      zh: "使用清楚、平实且符合受众习惯的语气。"
+    },
+    technical: {
+      label: "Technical & PR",
+      lexical: 3,
+      structure: 4,
+      setup: 8,
+      steps: 0,
+      cadence: 2,
+      engagement: 4,
+      en: "Preserve precise terms and valid procedures. Put the change, its reason, and the verification up front wherever the source supports them.",
+      zh: "保留准确术语和合理操作步骤。原文有依据时，优先交代改动、原因和验证结果。"
+    },
+    editorial: {
+      label: "Editorial",
+      lexical: 4,
+      structure: 7,
+      setup: 5,
+      steps: 5,
+      cadence: 8,
+      engagement: 5,
+      en: "Keep the author’s point of view. Vary sentence length where the argument changes pace and end on a concrete point.",
+      zh: "保留作者立场。论述推进处调整句长，让段落落到具体结论。"
+    },
+    social: {
+      label: "Social",
+      lexical: 3,
+      structure: 4,
+      setup: 3,
+      steps: 4,
+      cadence: 6,
+      engagement: 9,
+      en: "Keep a concise opening hook and a conversational voice. Keep a genuine question when it serves the reader.",
+      zh: "保留简洁、有用的开头和自然口语。问题对读者有实际价值时予以保留。"
+    }
+  };
+  function phrasePattern(phrases, bounded) {
+    const alternatives = [...phrases].sort((a, b) => b.length - a.length).map((phrase) => phrase.replaceAll("'", "['’]").replaceAll(" ", "[ \\t]+")).join("|");
+    return new RegExp(bounded ? `(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])` : alternatives, "giu");
+  }
+  var lexicon = [
+    { id: "lexical-vocabulary", category: "vocabulary", pattern: phrasePattern(vocabulary, true), reason: "This stock word can blur the specific action or outcome.", suggestion: "Name the action, result, or thing in plain language." },
+    { id: "lexical-transition", category: "transition", pattern: phrasePattern(transitions, true), reason: "This lead-in often delays the point or repeats a transition.", suggestion: "Start with the next claim or state how it follows from the previous sentence." },
+    { id: "lexical-chinese", category: "chinese", pattern: phrasePattern(chinese, false), reason: "这种套语容易让文字像模板，掩盖实际动作或结果。", suggestion: "写明谁做了什么、改变了什么，或直接写出结论。" }
+  ];
+  var expandedLexicon = [
+    { ...lexicon[0], pattern: phrasePattern(expandedVocabulary, true) },
+    lexicon[1],
+    { ...lexicon[2], pattern: phrasePattern(expandedChinese, false) }
+  ];
+  var fourCharacters = [
+    ...chinese.filter((phrase) => new RegExp("^\\p{Script=Han}{4}$", "u").test(phrase)),
+    "高效协同",
+    "深度赋能",
+    "精准发力",
+    "价值共创",
+    "全面赋能",
+    "多元协同",
+    "持续优化",
+    "系统推进"
+  ].join("|");
+  var genericModifiers = "clear|concise|compelling|effective|efficient|engaging|impactful|innovative|scalable|seamless|simple|strong|sustainable|faster|smarter|better";
+  var triad = new RegExp([
+    /\b(?:whether|from)\b[^.!?\r\n]{1,70}?,[^.!?\r\n]{1,70}?,?[ \t]+(?:or|and)[ \t]+[^.!?\r\n]{1,60}/i.source,
+    /\b(?:we|it|they) (?:can |will |must )?([a-z]+)\b[^,.!?\r\n]{1,35},[ \t]*(?:we|it|they) (?:can |will |must )?\1\b[^,.!?\r\n]{1,35},[ \t]*(?:and )?(?:we|it|they) (?:can |will |must )?\1\b[^,.!?\r\n]{1,35}/i.source,
+    `\\b(?:${genericModifiers}),[ \\t]*(?:${genericModifiers}),?[ \\t]+and[ \\t]+(?:${genericModifiers})\\b`
+  ].join("|"), "gi");
+  var fourCharacterStack = new RegExp(`(?:${fourCharacters})(?:[、，,][ \\t]*(?:${fourCharacters})){2,}`, "gu");
+  var structuralRules = [
+    {
+      id: "en-contrast",
+      locale: "en",
+      weight: "structure",
+      pattern: /\b(?:(?:not[ \t]+(?:just|only|merely)|isn['’]t[ \t]+just)\b[^.!?\r\n]{1,100}?(?:\bbut\b|\brather\b|\bit['’]s\b)|(?:it['’]s|it is) not\b[^.!?\r\n]{1,100}?[,—–;][ \t]*(?:it['’]s|it is|but|rather)\b)[^.!?\r\n]{1,80}/gi,
+      label: "Rhetorical reversal",
+      reason: "A paired reversal can bury the actual claim.",
+      suggestion: "Lead with the actual claim. Keep a contrast when it corrects a real misconception.",
+      guidanceZh: "先写出实际结论，确实需要纠正误解时再保留对比。"
+    },
+    {
+      id: "en-about",
+      locale: "en",
+      weight: "structure",
+      pattern: /\bit['’]s not about\b[^.!?\r\n]{1,100}?(?:it['’]s about|but about)[^.!?\r\n]{1,80}/gi,
+      label: "Paired “about” framing",
+      reason: "The framing repeats instead of developing the point.",
+      suggestion: "Name what matters and explain its effect.",
+      guidanceZh: "直接交代重点与实际影响。"
+    },
+    {
+      id: "en-triad",
+      locale: "en",
+      weight: "cadence",
+      pattern: triad,
+      label: "Three-part framing",
+      reason: "The same structure can flatten distinct ideas into a stock list.",
+      suggestion: "Keep each example that contributes evidence. Vary the phrasing or explain why each matters.",
+      guidanceZh: "保留有证据的例子，调整措辞或说明每项的作用。"
+    },
+    {
+      id: "en-setup",
+      locale: "en",
+      weight: "setup",
+      pattern: /\bin today['’]s (?:fast[- ]paced|rapidly changing|ever[- ]evolving)(?: [a-z][a-z-]*){0,4}(?=[ \t]*[,.:!—–]|$)/gim,
+      label: "Stock opening",
+      reason: "A generic backdrop delays the topic.",
+      suggestion: "Open with the subject, current situation, or decision.",
+      guidanceZh: "从主题、具体情况或决策写起。"
+    },
+    {
+      id: "en-uplift",
+      locale: "en",
+      weight: "structure",
+      pattern: /\b(?:the future looks bright|only time will tell|(?:serves?|stands?) as a testament to)\b/gi,
+      label: "Stock uplift",
+      reason: "A broad uplift can stand in for a conclusion or evidence.",
+      suggestion: "End with the concrete outcome or remaining uncertainty supported by the draft.",
+      guidanceZh: "用原文支持的结果或仍存在的不确定性收束。"
+    },
+    {
+      id: "en-chat-open",
+      locale: "en",
+      weight: "setup",
+      pattern: /(?:^|(?<=[.!?][ \t]))[ \t]*(?:certainly!|(?:here['’]s|here is) a (?:quick )?breakdown\b)/gim,
+      label: "Chat opening",
+      reason: "This opener addresses a prior request that the reader may not have seen.",
+      suggestion: "Start with the actual answer or the subject of the draft.",
+      guidanceZh: "直接写出答案或稿件主题。"
+    },
+    {
+      id: "en-chat-close",
+      locale: "en",
+      weight: "engagement",
+      pattern: /\b(?:hope this helps|feel free to ask|let me know if you (?:have any questions|need anything else))\b[^.!?\r\n]{0,50}[.!?]?(?=[\s]*$)/gi,
+      label: "Chat sign-off",
+      reason: "The sign-off can read like a reply pasted into a standalone draft.",
+      suggestion: "Close on the point or a next action the reader can use.",
+      guidanceZh: "用要点或读者可以采取的下一步收尾。"
+    },
+    {
+      id: "zh-contrast",
+      locale: "zh",
+      weight: "structure",
+      pattern: /(?:不(?:是|在于)[^。！？；\r\n]{1,60}?而(?:是|在于)|并非[^。！？；\r\n]{1,60}?而是|不只是[^。！？；\r\n]{1,60}?更是|与其说[^。！？；\r\n]{1,60}?不如说)[^。！？；\r\n]{1,45}/gu,
+      label: "二元对比壳",
+      reason: "固定反转可能让读者绕一圈才看到主张。",
+      suggestion: "先写出实际结论，确实需要纠正误解时再保留对比。"
+    },
+    {
+      id: "zh-escalation",
+      locale: "zh",
+      weight: "structure",
+      pattern: /不仅[^。！？；\r\n]{1,60}?(?:更|而且|还)[^。！？；\r\n]{1,45}/gu,
+      label: "不仅……更……",
+      reason: "固定递进句式密集出现时会让段落结构趋同。",
+      suggestion: "直接说明两个事实，必要时交代它们的关系。"
+    },
+    {
+      id: "zh-steps",
+      locale: "zh",
+      weight: "steps",
+      pattern: /(?:第一步[^。！？；\r\n]{1,55}?[。！？；]?[ \t]*(?:\r?\n[ \t]*)?第二步|(?<![优首领当率])先[^。！？；\r\n]{1,55}?(?:再|然后))[^。！？；\r\n]{1,45}/gu,
+      label: "仪式感分步壳",
+      reason: "把观点硬拆成步骤会藏起动作之间的关系。",
+      suggestion: "明确实际动作和依赖关系。操作顺序确有必要时保留步骤。"
+    },
+    {
+      id: "zh-essence",
+      locale: "zh",
+      weight: "structure",
+      pattern: /真正重要的是|真正决定[^。！？；\r\n]{1,30}?的是|本质上|核心在于|底层逻辑/gu,
+      label: "本质宣称壳",
+      reason: "强调某个说法很根本，无法代替对原因的说明。",
+      suggestion: "写清实际原因或机制，以及原文中能支撑它的事实。"
+    },
+    {
+      id: "zh-engagement",
+      locale: "zh",
+      weight: "engagement",
+      pattern: /(?:你(?:觉得呢|怎么看|有什么看法)[？?][ \t]*(?:欢迎在评论区|留言告诉我)|(?:欢迎在评论区|留言告诉我))[^。！？；\r\n]{0,35}[。！？]?\s*$/gu,
+      label: "强行互动结尾壳",
+      reason: "套用互动语容易冲淡真正需要读者回应的问题。",
+      suggestion: "删去空泛的互动邀请。有真实问题时，说明希望读者回应什么。"
+    },
+    {
+      id: "zh-four-character-stack",
+      locale: "zh",
+      weight: "structure",
+      pattern: fourCharacterStack,
+      label: "四字格抽象词堆叠",
+      reason: "连续的抽象词难以说明行动与结果。",
+      suggestion: "写出原文支持的动作、负责人或结果。"
+    },
+    {
+      id: "bold-label",
+      weight: "structure",
+      pattern: /^[ \t]*(?:[-*+] |\d+\. )?\*\*[^*\r\n]{1,55}(?::\*\*|\*\*:)/gm,
+      label: "Bold-colon lead-in",
+      reason: "Repeated bold labels give the draft a template-like rhythm.",
+      suggestion: "Start the list item with its action or turn the label into a true heading.",
+      guidanceZh: "从实际动作写起，或把标签改为有导航作用的标题。"
+    },
+    {
+      id: "bold-list-density",
+      weight: "cadence",
+      pattern: /^[ \t]*(?:[-*+] |\d+\. )\*\*[^*\r\n]{1,55}\*\*[^\r\n]*(?:\r?\n[ \t]*(?:[-*+] |\d+\. )\*\*[^*\r\n]{1,55}\*\*[^\r\n]*){3,}/gm,
+      label: "Dense bold-label list",
+      reason: "A run of bold labels gives every item the same visual emphasis.",
+      suggestion: "Keep emphasis only where it helps readers scan or take action.",
+      guidanceZh: "只给有助于扫描或执行的内容加粗。"
+    },
+    {
+      id: "dense-dashes",
+      weight: "cadence",
+      label: "Dense em dashes",
+      reason: "Frequent em dashes can make interruptions predictable.",
+      suggestion: "Review recurring dash interruptions and keep those that clarify the sentence.",
+      guidanceZh: "检查重复的破折号，只保留有助于理解的停顿。"
+    },
+    {
+      id: "uniform-rhythm",
+      weight: "cadence",
+      label: "Uniform sentence rhythm",
+      reason: "This passage uses sentences of very similar lengths.",
+      suggestion: "Split one long idea or join two related short sentences where it helps the meaning.",
+      guidanceZh: "在不损失意思的前提下，调整同长句式。"
+    }
+  ];
+  var structureById = Object.fromEntries(structuralRules.map((rule2) => [rule2.id, rule2]));
+  var editorialRules = { lexical: lexicon, expandedLexical: expandedLexicon, structural: structuralRules };
+
+  // ../web/src/lib/naturalness.ts
+  var dimensions = {
+    directness: { label: "Directness", zh: "直白度", tip: "Lead with the point and remove stock lead-ins.", tipZh: "直接写结论，删去模板化铺垫。" },
+    rhythm: { label: "Rhythm", zh: "句式节奏", tip: "Vary repeated sentence lengths and list patterns where it aids comprehension.", tipZh: "在有助阅读的地方调整同长句与机械排比。" },
+    specificity: { label: "Specificity", zh: "具体度", tip: "Name the action, result, or subject using details already in the draft.", tipZh: "用稿件已有的细节写清动作、结果或对象。" },
+    structure: { label: "Structure", zh: "骨架自然度", tip: "Keep contrasts, steps, and endings that serve the argument.", tipZh: "只保留对论述有作用的对比、步骤与结尾。" },
+    cleanliness: { label: "Cleanliness", zh: "格式洁净度", tip: "Review stray invisible characters and formatting artifacts.", tipZh: "检查意外混入的隐形字符与格式残留。" }
+  };
+  function summarizeNaturalness(penalties, hasProse) {
+    return Object.keys(dimensions).map((id) => ({
+      id,
+      ...dimensions[id],
+      score: hasProse || id === "cleanliness" && penalties[id] > 0 ? Math.max(0, Math.round(100 - penalties[id])) : null
+    }));
+  }
+
+  // ../web/src/lib/ai-tell-engine.ts
+  var encoder = new TextEncoder();
+  var invisibles = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00A0\u00AD\u034F\u061C\u1680\u180E\u2000-\u200F\u2028-\u202F\u205F\u2060-\u206F\u3000\uFEFF\u{E0000}-\u{E007F}]/gu;
+  var spaces = /^[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]$/u;
+  var quotePattern = /[“”‘’]/g;
+  var wordSegmenters = {
+    en: new Intl.Segmenter("en", { granularity: "word" }),
+    zh: new Intl.Segmenter("zh", { granularity: "word" })
+  };
+  function wordCount(text, locale) {
+    let count = 0;
+    for (const word of wordSegmenters[locale === "auto" ? "en" : locale].segment(text)) if (word.isWordLike) count++;
+    return count;
+  }
+  function invisibleReplacement(text, char, start) {
+    if (/[\u200C\u200D]/.test(char) && meaningfulJoiner(text, start)) return void 0;
+    if (/^[\u{E0020}-\u{E007F}]$/u.test(char)) {
+      const before = text.slice(Math.max(0, start - 16), start);
+      const flagAt = before.lastIndexOf("🏴");
+      if (flagAt !== -1) {
+        const flagStart = start - before.length + flagAt;
+        const flag = /^🏴[\u{E0061}-\u{E007A}]{1,6}\u{E007F}/u.exec(text.slice(flagStart, flagStart + 16));
+        if (flag && start < flagStart + flag[0].length) return void 0;
+      }
+    }
+    if (spaces.test(char)) return " ";
+    if (char === "\u2028") return "\n";
+    if (char === "\u2029") return "\n\n";
+    return "";
+  }
+  function invisibleDescriptor(char) {
+    const point = codePoint(char);
+    const descriptor = describeInvisible(char);
+    if (char.codePointAt(0) >= 917504) return { label: "TAG", name: "Unicode tag character" };
+    if (char === "͏") return { label: "CGJ", name: "Combining grapheme joiner" };
+    if (char === "\u2028") return { label: "LS", name: "Line separator" };
+    if (char === "\u2029") return { label: "PS", name: "Paragraph separator" };
+    return { label: descriptor.label === point ? "CTRL" : descriptor.label, name: descriptor.name };
+  }
+  function invisibleMatches(text) {
+    return [...text.matchAll(invisibles)].map((match) => {
+      const [char] = match;
+      const start = match.index;
+      const point = codePoint(char);
+      const { label, name } = invisibleDescriptor(char);
+      const replacement = invisibleReplacement(text, char, start);
+      const suggestion = replacement === void 0 ? "Keep this character; it joins visible content." : replacement === "" ? "Remove the copy artifact if it was unintentional." : spaces.test(char) ? "Replace with an ordinary space." : "Normalize to a line break.";
+      return {
+        category: "invisible",
+        start,
+        end: start + char.length,
+        label,
+        codePoint: point,
+        replacement,
+        reason: `${name} can be hidden in copied text and affect search, rendering, or selection.`,
+        suggestion
+      };
+    });
+  }
+  function addOffsets(text, matches) {
+    let at = 0, byteOffset = 0, line = 1;
+    return matches.sort((a, b) => a.start - b.start || a.end - b.end).map((match) => {
+      if (match.start > at) {
+        const prefix = text.slice(at, match.start);
+        byteOffset += encoder.encode(prefix).length;
+        line += prefix.match(/\r\n|[\r\n\u2028\u2029]/g)?.length ?? 0;
+        at = match.start;
+      }
+      return { ...match, text: text.slice(match.start, match.end), byteOffset, line };
+    });
+  }
+  function structuralMatch(ruleId, start, end) {
+    const { label, reason, suggestion } = structureById[ruleId];
+    return { category: "structural", ruleId, start, end, label, reason, suggestion };
+  }
+  function scoringOwners(size, candidates) {
+    const accepted = [];
+    const owners = new Uint32Array(candidates.length ? size : 0);
+    for (const cue of candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
+      if (owners.subarray(cue.start, cue.end).some(Boolean)) continue;
+      accepted.push(cue);
+      owners.fill(accepted.length, cue.start, cue.end);
+    }
+    return {
+      accepted,
+      covering: ({ start, end }) => accepted[owners.subarray(start, end).find(Boolean) - 1]?.ruleId
+    };
+  }
+  function editorialProse(text, register2) {
+    return segment(text).filter((part) => !part.excluded).flatMap((part) => {
+      const protectedRanges = bareUrlRanges(part.text);
+      if (register2 === "technical") {
+        for (const quote of part.text.matchAll(/“[^”\r\n]+”|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"|\[\d+(?:[ \t]*,[ \t]*\d+)*\]|【[^】\r\n]*†[^】\r\n]*】/gu)) {
+          protectedRanges.push({ start: quote.index, end: quote.index + quote[0].length });
+        }
+        protectedRanges.sort((a, b) => a.start - b.start);
+      }
+      let start = 0;
+      const ranges = [];
+      for (const range of protectedRanges) {
+        if (range.start > start) ranges.push({ text: part.text.slice(start, range.start), start: part.start + start });
+        start = Math.max(start, range.end);
+      }
+      if (start < part.text.length) ranges.push({ text: part.text.slice(start), start: part.start + start });
+      return ranges;
+    });
+  }
+  var exactTerms = /^robust (?:estimator|regression|statistics|standard error)\b/i;
+  function auditAiTells(text, locale = "auto", expanded = false, register2 = "general") {
+    const preset = registerPresets[register2];
+    const prose = editorialProse(text, register2);
+    const invisible2 = register2 === "technical" ? prose.flatMap((part) => invisibleMatches(part.text).map((match) => ({
+      ...match,
+      start: match.start + part.start,
+      end: match.end + part.start
+    }))) : invisibleMatches(text);
+    const matches = [...invisible2];
+    const structural = [];
+    const language = locale === "auto" ? detectLanguage(prose.map((part) => part.text).join(" ")) : locale;
+    for (const part of prose) {
+      for (const rule2 of expanded ? editorialRules.expandedLexical : editorialRules.lexical) {
+        if (locale === "zh" && rule2.category !== "chinese" || locale === "en" && rule2.category === "chinese") continue;
+        for (const hit of part.text.matchAll(rule2.pattern)) {
+          const start = part.start + hit.index;
+          if (register2 === "technical" && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
+          const plain = hit[0].toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ");
+          const alternative = simpleReplacements.get(plain);
+          const replacement = alternative && /^[A-Z]/.test(hit[0]) ? alternative[0].toUpperCase() + alternative.slice(1) : alternative;
+          matches.push({
+            category: rule2.category,
+            ruleId: rule2.id,
+            start,
+            end: start + hit[0].length,
+            label: hit[0],
+            reason: rule2.reason,
+            suggestion: replacement ? `Try “${replacement}” if it fits the context.` : rule2.suggestion,
+            replacement
+          });
+        }
+      }
+      for (const rule2 of editorialRules.structural) {
+        if (!("pattern" in rule2) || !preset[rule2.weight] || "locale" in rule2 && locale !== "auto" && rule2.locale !== locale) continue;
+        for (const hit of part.text.matchAll(rule2.pattern)) {
+          if ((rule2.id === "bold-label" || rule2.id === "bold-list-density") && part.start + hit.index > 0 && text[part.start + hit.index - 1] !== "\n") continue;
+          const leading = hit[0].length - hit[0].trimStart().length;
+          const start = part.start + hit.index + leading;
+          structural.push(structuralMatch(rule2.id, start, part.start + hit.index + hit[0].trimEnd().length));
+        }
+      }
+      for (const hit of part.text.matchAll(/[—–“”‘’…]/g)) {
+        const start = part.start + hit.index;
+        if (register2 === "technical" && hit[0] === "–" && /\d/.test(text[start - 1] ?? "") && /\d/.test(text[start + 1] ?? "")) continue;
+        const dash = /[—–]/.test(hit[0]);
+        matches.push({
+          category: "punctuation",
+          start,
+          end: start + 1,
+          label: dash ? hit[0] === "—" ? "Em dash" : "En dash" : "Smart punctuation",
+          reason: dash ? "Repeated dash interruptions can give prose a predictable rhythm." : "Rich-text punctuation can survive a paste into a plain-text editor.",
+          suggestion: dash ? "Try a comma, parentheses, or two sentences if the break is doing too much work." : "Use the plain-text form if your editor requires it.",
+          replacement: dash ? void 0 : straightenQuotes(hit[0]).replace("…", "...")
+        });
+      }
+    }
+    const lengths = prose.flatMap((part) => sentences(part.text, part.start)).map((sentence) => ({ ...sentence, words: wordCount(sentence.text, language) })).filter((sentence) => sentence.words > 0);
+    const words = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
+    const mean = words / Math.max(1, lengths.length);
+    const variance = lengths.length < 2 ? null : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
+    const uniform = lengths.length >= 3 && variance !== null && variance <= 2;
+    const owners = scoringOwners(text.length, structural);
+    for (const match of matches) {
+      if (match.category === "invisible") continue;
+      const owner = owners.covering(match);
+      if (owner) match.coveredBy = owner;
+    }
+    const dashes = matches.filter((match) => match.label === "Em dash");
+    const emDashesPer100Words = words ? dashes.length * 100 / words : 0;
+    const eligibleDashes = dashes.filter((match) => !match.coveredBy);
+    if (words && eligibleDashes.length >= 3 && eligibleDashes.length * 100 / words >= 3) {
+      const first = eligibleDashes[0];
+      owners.accepted.push(structuralMatch("dense-dashes", first.start, first.end));
+      for (const dash of eligibleDashes) dash.coveredBy = "dense-dashes";
+    }
+    if (uniform) {
+      const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
+      let cursor = 0;
+      const sentence = lengths.find(({ start, text: value }) => {
+        while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
+        return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
+      });
+      if (sentence) owners.accepted.push(structuralMatch("uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length));
+    }
+    const scored = matches.filter((match) => !match.coveredBy);
+    const count = (category) => scored.filter((match) => match.category === category).length;
+    const transitions2 = count("transition");
+    const vocabulary2 = count("vocabulary") + count("chinese");
+    const clichés = transitions2 + vocabulary2;
+    const punctuation = matches.filter((match) => match.category === "punctuation").length;
+    const requiredCleanup = invisible2.filter((match) => match.replacement !== void 0).length;
+    const structurePoints = (key) => preset[structureById[key].weight];
+    const structuralWeight = owners.accepted.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
+    const structuralByWeight = (key) => owners.accepted.reduce((sum, match) => sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
+    const weights = {
+      invisible: Math.min(25, 5 * requiredCleanup),
+      clichés: Math.min(40, clichés * preset.lexical),
+      punctuation: Math.min(15, count("punctuation") + (words ? Math.round(eligibleDashes.filter((match) => !match.coveredBy).length * 100 / words) : 0)),
+      structure: Math.min(20, structuralWeight)
+    };
+    const naturalness = summarizeNaturalness({
+      directness: transitions2 * preset.lexical * 3 + structuralByWeight("setup") * 4,
+      rhythm: structuralByWeight("cadence") * 4 + (uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
+      specificity: vocabulary2 * preset.lexical * 3,
+      structure: (structuralByWeight("structure") + structuralByWeight("steps") + structuralByWeight("engagement")) * 4,
+      cleanliness: requiredCleanup * 10 + weights.punctuation * 4
+    }, words > 0);
+    return {
+      score: Object.values(weights).reduce((sum, points) => sum + points, 0),
+      weights,
+      scoreMeaning: "Rule-based surface tells and copy artifacts. The score does not estimate AI authorship.",
+      offsetUnits: "start/end: UTF-16 code units (zero-based, end exclusive). byteOffset: UTF-8 bytes (zero-based). line: one-based.",
+      locale,
+      language,
+      register: register2,
+      naturalness,
+      matches: addOffsets(text, matches.concat(owners.accepted)),
+      counts: { invisible: invisible2.length, clichés, punctuation, emDashes: dashes.length, structural: owners.accepted.length },
+      rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map((sentence) => sentence.words), variance, uniform },
+      emDashesPer100Words,
+      words
+    };
+  }
+  var straightenQuotes = (text) => text.replace(quotePattern, (char) => /[“”]/.test(char) ? '"' : "'");
+
+  // ../web/src/lib/style-guide.ts
+  function styleMatches(text, rules2, caseSensitive = false) {
+    if (!rules2.length) return [];
+    const prose = segment(text).filter((part) => !part.excluded);
+    return addOffsets(text, rules2.flatMap((rule2) => {
+      const literal2 = rule2.find.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const left = /^[\p{Script=Latin}\p{N}_]/u.test(rule2.find) ? "(?<![\\p{L}\\p{N}_])" : "";
+      const right = /[\p{Script=Latin}\p{N}_]$/u.test(rule2.find) ? "(?![\\p{L}\\p{N}_])" : "";
+      const pattern = new RegExp(left + literal2 + right, caseSensitive ? "gu" : "giu");
+      return prose.flatMap((part) => [...part.text.matchAll(pattern)].map((hit) => ({
+        category: "custom",
+        start: part.start + hit.index,
+        end: part.start + hit.index + hit[0].length,
+        label: rule2.find,
+        reason: rule2.note || "Matches a custom style rule.",
+        suggestion: rule2.replace === void 0 ? "Review in context." : "Apply your preferred wording.",
+        replacement: rule2.replace
+      })));
+    }));
+  }
+
+  // ../web/src/lib/rewrite-engine.ts
+  var isCliché = (tell) => ["vocabulary", "transition", "chinese"].includes(tell.category);
+  function auditWriting(text, locale = "auto", rules2 = [], register2 = "general") {
+    const audit = auditAiTells(text, locale, true, register2);
+    const shells = audit.matches.filter((match) => match.category === "structural" && match.ruleId !== "uniform-rhythm");
+    const prose = register2 === "technical" && rules2.length ? editorialProse(text, register2) : null;
+    let partIndex = 0;
+    let shellIndex = 0;
+    const custom = styleMatches(text, rules2).filter((match) => {
+      if (!prose) return true;
+      while (partIndex < prose.length && prose[partIndex].start + prose[partIndex].text.length <= match.start) partIndex++;
+      const part = prose[partIndex];
+      return part && match.start >= part.start && match.end <= part.start + part.text.length;
+    }).map((match) => {
+      while (shellIndex < shells.length && shells[shellIndex].end <= match.start) shellIndex++;
+      const shell = shells[shellIndex];
+      return shell && shell.start < match.end ? { ...match, coveredBy: shell.ruleId } : match;
+    });
+    let ruleIndex = 0;
+    const builtIn = audit.matches.filter((tell) => {
+      if (!isCliché(tell)) return true;
+      while (ruleIndex < custom.length && custom[ruleIndex].end <= tell.start) ruleIndex++;
+      return !custom[ruleIndex] || custom[ruleIndex].start >= tell.end;
+    });
+    const unclaimedCustom = custom.filter((match) => !match.coveredBy);
+    const clichés = builtIn.filter((tell) => isCliché(tell) && !tell.coveredBy).length + unclaimedCustom.length;
+    const weights = { ...audit.weights, clichés: Math.min(40, clichés * registerPresets[register2].lexical) };
+    return {
+      ...audit,
+      weights,
+      score: Object.values(weights).reduce((sum, points) => sum + points, 0),
+      counts: { ...audit.counts, clichés, custom: custom.length },
+      matches: [...custom, ...builtIn].sort((a, b) => a.start - b.start)
+    };
+  }
+
   // src/popup.ts
+  var register = "general";
+  var editorialAudit = auditWriting("");
   var example = `# A quick update
 
 In today's fast-paced digital world, it's important to note that this is not just software, but a new way of thinking. Let's dive into the details.
@@ -589,6 +1382,15 @@ Visit [our guide](https://example.com/guide?utm_source=chatgpt.com&id=42) for mo
     const same = result === original;
     return same ? '<p class="muted">当前选项没有产生可应用的改动。</p>' : `<div class="diff"><del>${esc(original)}</del><ins>${esc(result)}</ins></div>`;
   }
+  function editorialPanel() {
+    const structural = editorialAudit.matches.filter((match) => match.category === "structural");
+    return `<article class="pane" aria-label="自然文风诊断"><div class="pane-head"><h2>自然文风诊断</h2>
+    <label>体裁 <select id="editorialRegister">${registers.map((value) => `<option value="${value}" ${value === register ? "selected" : ""}>${esc(registerPresets[value].label)}</option>`).join("")}</select></label></div>
+    <p class="hint">${stale ? "重新体检后查看当前稿件结果。" : `写作线索 ${editorialAudit.score}/100 · 套话 ${editorialAudit.counts.clichés} · 结构骨架 ${structural.length}`}</p>
+    ${stale ? "" : `<ul class="editorial-dimensions">${editorialAudit.naturalness.map((item) => `<li>${item.zh} <b>${item.score ?? "—"}</b></li>`).join("")}</ul>
+    ${structural.length ? `<details><summary>查看结构骨架线索</summary><ul>${structural.slice(0, 30).map((match) => `<li><strong>${esc(match.label)}</strong> · 第 ${match.line} 行 <code>${esc(match.text)}</code><br/>${esc(match.suggestion)}</li>`).join("")}</ul></details>` : ""}`}
+    </article>`;
+  }
   function render() {
     const has = !!original.trim(), active = analysis.findings.filter((f) => !f.ignored), nohits = has && !active.length;
     const formattedDensity = analysis.density === null ? "短文本仅显示次数" : `${analysis.density} 处 / 千可见字符`;
@@ -597,6 +1399,7 @@ Visit [our guide](https://example.com/guide?utm_source=chatgpt.com&id=42) for mo
 <section class="summary"><div><small>句式命中密度</small><strong>${has ? formattedDensity : "—"}</strong></div><div><small>格式命中</small><strong>${has ? analysis.formatHits : "—"}</strong></div><div><small>待复核</small><strong>${has ? analysis.reviewCount : "—"}</strong></div><p>数值不代表 AI 生成概率。隐形字符：${has ? analysis.invisibleCount : "—"} 处</p></section>
 <nav class="chips">${chips()}</nav>${stale ? '<div class="stale">文本已修改，结果可能过期 <button id="rescan">重新体检</button></div>' : ""}
 <article class="pane"><div class="pane-head"><h2>原文 · 检测</h2><button id="example">试个示例</button><label><input id="hide" type="checkbox" ${showHighlights ? "" : "checked"}/> 隐藏高亮</label></div><textarea id="editor" placeholder="粘贴或输入文本，在本地开始检查…">${esc(original)}</textarea>${showHighlights && has ? '<div class="preview-label">检测预览（不影响编辑；隐形字符只计入统计，不做内联高亮）</div><div id="sourcePreview" class="source-preview"></div>' : ""}${!has ? '<div class="empty-state">粘贴一段文字开始检查，或 <button id="example2">试个示例</button></div>' : ""}</article>
+${has ? editorialPanel() : ""}
 <article class="pane"><div class="pane-head"><h2>清理选项</h2><div class="view-toggle"><button data-view="result" class="${preview ? "" : "active"}">结果</button><button data-view="diff" class="${preview ? "active" : ""}">Diff</button></div></div><p class="hint">可控、可撤销；句式与引用仅提示，不会改写。</p><div class="options">${[["invisible", "去隐形字符"], ["markdown", "清理 Markdown 残留"], ["typography", "统一英文标点"], ["tracking", "去链接跟踪参数"], ["whitespace", "合并多余空白"], ["homoglyph", "修正同形字"]].map(([k, n]) => `<label><input type="checkbox" data-option="${k}" ${opts[k] ? "checked" : ""}/> ${n}</label>`).join("")}</div><div class="mode"><button data-mode="plain" class="${opts.plainText ? "active" : ""}">纯文本发布</button><button data-mode="markdown" class="${!opts.plainText ? "active" : ""}">保留 Markdown</button></div></article>
 <section class="actions"><button id="clean" class="primary" ${has ? "" : "disabled"}>清理所选项</button><button id="high" ${has ? "" : "disabled"}>仅清理高置信项</button>${result ? `<button id="copy">复制结果</button><button id="restore">恢复原文</button>` : ""}<span class="count">${result ? `已处理 ${clean(original, opts).processed} 项 · 剩余待复核 ${clean(original, opts).remaining} 项` : ""}</span></section>
 <article class="pane"><div class="pane-head"><h2>结果 · 改动对照</h2></div><div class="result-body ${preview ? "diff-view" : ""}">${preview ? diff() : result ? "<pre>" + esc(result) + "</pre>" : nohits ? '<div class="nohits">未发现当前规则覆盖的问题<br/><small>基于当前规则与统计特征，不构成「真人证明」。</small></div>' : '<p class="muted">清理结果会显示在这里，原文永不被覆盖。</p>'}</div></article>
@@ -612,6 +1415,7 @@ Visit [our guide](https://example.com/guide?utm_source=chatgpt.com&id=42) for mo
   }
   function scan() {
     analysis = analyze(original, ignored);
+    editorialAudit = auditWriting(original, "auto", [], register);
     stale = false;
     render();
   }
@@ -626,10 +1430,17 @@ Visit [our guide](https://example.com/guide?utm_source=chatgpt.com&id=42) for mo
     render();
   }
   function bind() {
+    document.querySelector("#editorialRegister")?.addEventListener("change", (event) => {
+      const value = event.currentTarget.value;
+      if (!isRegister(value)) return;
+      register = value;
+      scan();
+      document.querySelector("#editorialRegister")?.focus();
+    });
     const editor = document.querySelector("#editor");
     editor?.addEventListener("input", () => {
       original = editor.value;
-      if (result || analysis.findings.length) {
+      if (result || analysis.findings.length || editorialAudit.matches.length) {
         stale = true;
         render();
       } else scan();

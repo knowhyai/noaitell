@@ -1,0 +1,124 @@
+@font-face {
+  font-family: 'Lora Local';
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url('/fonts/ac-0.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Lora Local';
+  font-style: normal;
+  font-weight: 500;
+  font-display: optional;
+  src: url('/fonts/ac-1.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Lora Local';
+  font-style: normal;
+  font-weight: 600;
+  font-display: optional;
+  src: url('/fonts/ac-2.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans Local';
+  font-style: normal;
+  font-weight: 400;
+  font-display: optional;
+  src: url('/fonts/ac-3.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans Local';
+  font-style: normal;
+  font-weight: 500;
+  font-display: optional;
+  src: url('/fonts/ac-4.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans Local';
+  font-style: normal;
+  font-weight: 600;
+  font-display: optional;
+  src: url('/fonts/ac-5.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'DM Sans Local';
+  font-style: normal;
+  font-weight: 700;
+  font-display: optional;
+  src: url('/fonts/ac-6.ttf') format('truetype');
+}
+
+/* Hold the enhancement fallback and lower content until the workbench renders.
+   The static editor and article remain visible when scripting is disabled. */
+@media (scripting: enabled) {
+  .flagship-page #app:has(#static-editor),
+  .flagship-page #app:has(#static-editor) ~ * {
+    visibility: hidden;
+  }
+}
+body.flagship-page, body:has(.skill-install) {
+  --serif: 'Lora Local', Georgia, serif;
+  --font: 'DM Sans Local', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
+  font-family: var(--font);
+}
+.skill-install [data-copy-result],
+.skill-install [data-copy-result]:empty {
+  display: block;
+  min-height: 1.5em;
+}
+.editorial-register {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.editorial-register select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+}
+.editorial-prompt { font-size: 0.875rem; }
+.editorial-prompt summary {
+  width: fit-content;
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+.editorial-prompt pre {
+  max-height: 17rem;
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.naturalness { padding-block: 0.8rem; border-top: 1px solid var(--border); }
+.naturalness h3 { margin: 0; font-size: 0.875rem; }
+.naturalness dl { margin: 0.4rem 0; }
+.naturalness dl div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding-block: 0.2rem;
+}
+.naturalness dt { min-width: 0; }
+.naturalness dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.naturalness p { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.tell-kind { font-size: 0.75rem; font-weight: 600; }
+.flagship-workbench .tab-count { display: inline-block; min-width: 2.2ch; }
+.flagship-workbench .tell-text { scrollbar-gutter: stable; }
+
+#local-workflows pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

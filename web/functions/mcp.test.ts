@@ -32,21 +32,39 @@ it.each(MCP_VERSIONS)('negotiates %s and serves ready and tool calls', async pro
   expect(Object.hasOwn(body.result, 'structuredContent')).toBe(protocol >= '2025-06-18');
 });
 
-it('lists nine read-only tools and preserves the five original tool schemas', async () => {
+it('lists ten read-only tools with optional register and compatible original arguments', async () => {
   const response = await post(request('tools/list'), recent);
   const { result } = await response.json();
   expect(result.tools.map((tool: { name: string }) => tool.name)).toEqual([
     'audit_ai_tells', 'clean_invisible_chars', 'fix_em_dashes', 'strip_ai_markdown', 'generate_humanize_prompt',
-    'rewrite_ai_tells', 'check_style_guide', 'analyze_readability_cadence', 'batch_audit_documents',
+    'rewrite_ai_tells', 'check_style_guide', 'analyze_readability_cadence', 'batch_audit_documents', 'build_editorial_prompt',
   ]);
   for (const tool of result.tools) {
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
   }
+  for (const tool of result.tools.filter((entry: { name: string }) => ['audit_ai_tells', 'build_editorial_prompt', 'rewrite_ai_tells'].includes(entry.name))) {
+    expect(tool.inputSchema.properties.register).toMatchObject({ enum: ['general', 'technical', 'editorial', 'social'], default: 'general' });
+    expect(tool.inputSchema.required).toEqual(['text']);
+  }
   for (const tool of result.tools.slice(0, 5)) {
     expect(tool.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(2);
+    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 3 : 2);
   }
+});
+
+it('applies the requested register to the HTTP audit and prompt and rejects unknown registers', async () => {
+  const text = '先停止服务，再更新配置。真正重要的是保留回滚路径。';
+  const call = async (name: string, register: string) =>
+    (await (await post(request('tools/call', { name, arguments: { text, register } }), recent)).json()).result;
+  const general = (await call('audit_ai_tells', 'general')).structuredContent;
+  const technical = (await call('audit_ai_tells', 'technical')).structuredContent;
+  expect(general.matches).toEqual(expect.arrayContaining([expect.objectContaining({ ruleId: 'zh-steps' })]));
+  expect(technical.matches.some((match: { ruleId: string }) => match.ruleId === 'zh-steps')).toBe(false);
+  expect(technical.naturalness).toHaveLength(5);
+  const prompt = (await call('build_editorial_prompt', 'technical')).structuredContent;
+  expect(prompt).toMatchObject({ language: 'zh', register: 'technical', prompt: expect.stringContaining('第二轮') });
+  expect((await call('build_editorial_prompt', 'unknown')).isError).toBe(true);
 });
 
 it.each([

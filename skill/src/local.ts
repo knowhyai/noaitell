@@ -1,14 +1,16 @@
 import { openSync, fstatSync, readFileSync, closeSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
-import { analyzeReadabilityCadence } from '../../web/src/lib/cadence-analyzer';
+import { cadenceFromRhythm } from '../../web/src/lib/cadence-analyzer';
 import { clean, defaultOptions } from '../../web/src/engine';
+import { buildEditorialPrompt } from '../../web/src/lib/editorial-prompt';
+import { isRegister, registers, type Register } from '../../web/src/lib/editorial-rules';
 import { auditWriting } from '../../web/src/lib/rewrite-engine';
 import { cleanDocx, readDocx } from '../../web/src/lib/docx-cleaner';
 import { inspectImageMetadata, stripImageMetadata, type StripMode } from '../../web/src/lib/image-metadata';
 
 const commands = [
-  'audit <draft.md|draft.txt|draft.docx|->',
+  `audit <draft.md|draft.txt|draft.docx|-> [--register <${registers.join('|')}>] [--prompt]`,
   'clean <draft.md|draft.txt|draft.docx> <new-output>',
   'image-inspect <image>',
   'image-strip <ai-c2pa|gps|all> <image> <new-output>',
@@ -45,8 +47,27 @@ function openDocx(bytes: Uint8Array) {
   return readDocx(bytes, adapter);
 }
 
-function audit(text: string) {
-  return { audit: auditWriting(text), cadence: analyzeReadabilityCadence(text) };
+function printAudit(text: string, register: Register, prompt: boolean) {
+  const audit = auditWriting(text, 'auto', [], register);
+  console.log(prompt ? buildEditorialPrompt(text, audit) :
+    JSON.stringify({ audit, cadence: cadenceFromRhythm(text, audit.rhythm, audit.language) }));
+}
+
+function auditOptions(args: string[]) {
+  let register: Register | undefined;
+  let prompt = false;
+  for (let index = 0; index < args.length; index++) {
+    if (args[index] === '--register' && register === undefined) {
+      const value = args[++index];
+      if (!isRegister(value)) throw new Error(`Expected --register <${registers.join('|')}>.`);
+      register = value;
+    } else if (args[index] === '--prompt' && !prompt) {
+      prompt = true;
+    } else {
+      throw new Error('Invalid audit option. Run with --help.');
+    }
+  }
+  return { register: register ?? 'general', prompt } as const;
 }
 
 function output(path: string, bytes: Uint8Array | string) {
@@ -71,8 +92,10 @@ async function run([command, ...args]: string[]) {
     console.log(JSON.stringify(inspectImageMetadata(await readInput(args[0], 50_000_000))));
     return;
   }
-  if ((command === 'audit' && args.length === 1) || (command === 'clean' && args.length === 2)) {
-    const [file, destination] = args;
+  if ((command === 'audit' && args.length >= 1) || (command === 'clean' && args.length === 2)) {
+    const [file] = args;
+    const destination = command === 'clean' ? args[1] : undefined;
+    const flags = command === 'audit' ? auditOptions(args.slice(1)) : { register: 'general' as const, prompt: false };
     const ext = extname(file).toLowerCase();
     if (!(command === 'audit' && file === '-') && !['.md', '.txt', '.docx'].includes(ext)) {
       throw new Error('Expected Markdown, UTF-8 text, or a .docx file.');
@@ -83,7 +106,7 @@ async function run([command, ...args]: string[]) {
     if (ext === '.docx') {
       const document = openDocx(bytes);
       if (command === 'audit') {
-        console.log(JSON.stringify(audit(document.text)));
+        printAudit(document.text, flags.register, flags.prompt);
       } else {
         const serializer = new XMLSerializer();
         const adapter = {
@@ -97,7 +120,7 @@ async function run([command, ...args]: string[]) {
     }
     const source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     if (command === 'audit') {
-      console.log(JSON.stringify(audit(source)));
+      printAudit(source, flags.register, flags.prompt);
     } else {
       const { text, ...report } = clean(source, {
         ...defaultOptions, plainText: false, markdown: false, whitespace: false, tracking: false, typography: true,

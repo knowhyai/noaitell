@@ -1,7 +1,10 @@
 import { clean, defaultOptions } from '../engine';
 import { codePoint, describeInvisible, meaningfulJoiner } from '../engine/characters';
-import { segment, sentences } from '../engine/segments';
-import { chinese, expandedChinese, expandedVocabulary, simpleReplacements, transitions, vocabulary } from './tell-lexicon';
+import { detectLanguage, segment, sentences } from '../engine/segments';
+import { simpleReplacements } from './tell-lexicon';
+import { bareUrlRanges } from '../engine/links';
+import { editorialRules, registerPresets, structureById, type Register, type StructuralId } from './editorial-rules';
+import { summarizeNaturalness } from './naturalness';
 
 export type Locale = 'auto' | 'en' | 'zh';
 export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese' | 'custom';
@@ -16,6 +19,8 @@ interface Match {
   suggestion: string;
   replacement?: string;
   codePoint?: string;
+  ruleId?: string;
+  coveredBy?: StructuralId;
 }
 export interface Tell extends Match {
   text: string;
@@ -36,23 +41,6 @@ function wordCount(text: string, locale: Locale): number {
   for (const word of wordSegmenters[locale === 'auto' ? 'en' : locale].segment(text)) if (word.isWordLike) count++;
   return count;
 }
-
-function phrasePattern(phrases: readonly string[], bounded: boolean): RegExp {
-  const alternatives = [...phrases].sort((a, b) => b.length - a.length)
-    .map(phrase => phrase.replaceAll("'", "['’]").replaceAll(' ', '[ \\t]+')).join('|');
-  return new RegExp(bounded ? `(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])` : alternatives, 'giu');
-}
-
-const lexicon = [
-  { category: 'vocabulary', pattern: phrasePattern(vocabulary, true), reason: 'This stock word can blur the specific action or outcome.', suggestion: 'Name the action, result, or thing in plain language.' },
-  { category: 'transition', pattern: phrasePattern(transitions, true), reason: 'This lead-in often delays the point or repeats a transition.', suggestion: 'Start with the next claim or state how it follows from the previous sentence.' },
-  { category: 'chinese', pattern: phrasePattern(chinese, false), reason: '这种套语容易让文字像模板，掩盖实际动作或结果。', suggestion: '写明谁做了什么、改变了什么，或直接写出结论。' },
-] as const;
-const expandedLexicon = [
-  { ...lexicon[0], pattern: phrasePattern(expandedVocabulary, true) },
-  lexicon[1],
-  { ...lexicon[2], pattern: phrasePattern(expandedChinese, false) },
-];
 
 function invisibleReplacement(text: string, char: string, start: number): string | undefined {
   if (/[\u200C\u200D]/.test(char) && meaningfulJoiner(text, start)) return undefined;
@@ -112,49 +100,90 @@ export function addOffsets(text: string, matches: Match[]): Tell[] {
   });
 }
 
-const structural = [
-  { pattern: /\b(?:not (?:just|only)|isn['’]t just)\b[^.!?\r\n]{1,100}?(?:,|[—–])?\s*(?:but\b|it['’]s\b)[^.!?\r\n]{1,80}/gi,
-    locale: 'en', label: 'Rhetorical reversal', reason: 'This paired construction frames the claim as an artificial reversal.',
-    suggestion: 'State the actual claim first. Add the supporting detail in a second sentence if needed.' },
-  { pattern: /\bit['’]s not about\b[^.!?\r\n]{1,100}?(?:it['’]s about|but about)[^.!?\r\n]{1,80}/gi,
-    locale: 'en', label: 'Paired “about” framing', reason: 'The formula repeats the framing instead of developing the point.',
-    suggestion: 'Lead with what matters and explain its effect.' },
-  { pattern: /不仅[^。！？；\r\n]{1,60}?(?:更|而且|还)[^。！？；\r\n]{1,45}/gu,
-    locale: 'zh', label: '不仅……更……', reason: '固定递进句式密集出现时会让段落结构趋同。',
-    suggestion: '直接说明两个事实，必要时交代它们的关系。' },
-  { pattern: /^[ \t]*(?:[-*+] |\d+\. )?\*\*[^*\r\n]{1,55}(?::\*\*|\*\*:)/gm,
-    label: 'Bold-colon lead-in', reason: 'Repeated bold labels give the draft a template-like rhythm.',
-    suggestion: 'Start the list item with its action or turn the label into a true heading.' },
-  { pattern: /\b(?:whether|from)\b[^.!?\r\n]{1,70}?,[^.!?\r\n]{1,70}?,?\s+(?:or|and)\s+[^.!?\r\n]{1,60}/gi,
-    locale: 'en', label: 'Three-part framing', reason: 'Stock three-part framing can give three examples equal weight without explaining their relevance.',
-    suggestion: 'Lead with the most relevant example and explain what it shows.' },
-] as const;
+type StructuralMatch = Match & { ruleId: StructuralId };
 
-export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false) {
-  const invisible = invisibleMatches(text);
+function structuralMatch(ruleId: StructuralId, start: number, end: number): StructuralMatch {
+  const { label, reason, suggestion } = structureById[ruleId];
+  return { category: 'structural', ruleId, start, end, label, reason, suggestion };
+}
+
+function scoringOwners(size: number, candidates: StructuralMatch[]) {
+  // Longer/specific shells claim their range before nested phrases. A rejected
+  // shell cannot claim any range. Lexical evidence remains available for editing.
+  const accepted: StructuralMatch[] = [];
+  const owners = new Uint32Array(candidates.length ? size : 0);
+  for (const cue of candidates.sort((a, b) => b.end - b.start - (a.end - a.start) || a.start - b.start)) {
+    if (owners.subarray(cue.start, cue.end).some(Boolean)) continue;
+    accepted.push(cue);
+    owners.fill(accepted.length, cue.start, cue.end);
+  }
+  return {
+    accepted,
+    covering: ({ start, end }: { start: number; end: number }) =>
+      accepted[owners.subarray(start, end).find(Boolean)! - 1]?.ruleId,
+  };
+}
+
+export function editorialProse(text: string, register: Register) {
+  return segment(text).filter(part => !part.excluded).flatMap(part => {
+    const protectedRanges = bareUrlRanges(part.text);
+    if (register === 'technical') {
+      for (const quote of part.text.matchAll(/“[^”\r\n]+”|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"|\[\d+(?:[ \t]*,[ \t]*\d+)*\]|【[^】\r\n]*†[^】\r\n]*】/gu)) {
+        protectedRanges.push({ start: quote.index, end: quote.index + quote[0].length });
+      }
+      protectedRanges.sort((a, b) => a.start - b.start);
+    }
+    // Preserve source offsets and prevent a shell from crossing an excluded span.
+    let start = 0;
+    const ranges = [];
+    for (const range of protectedRanges) {
+      if (range.start > start) ranges.push({ text: part.text.slice(start, range.start), start: part.start + start });
+      start = Math.max(start, range.end);
+    }
+    if (start < part.text.length) ranges.push({ text: part.text.slice(start), start: part.start + start });
+    return ranges;
+  });
+}
+
+const exactTerms = /^robust (?:estimator|regression|statistics|standard error)\b/i;
+
+export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false, register: Register = 'general') {
+  const preset = registerPresets[register];
+  const prose = editorialProse(text, register);
+  const invisible = register === 'technical'
+    ? prose.flatMap(part => invisibleMatches(part.text).map(match => ({
+      ...match, start: match.start + part.start, end: match.end + part.start,
+    })))
+    : invisibleMatches(text);
   const matches: Match[] = [...invisible];
-  const prose = segment(text).filter(part => !part.excluded);
+  const structural: StructuralMatch[] = [];
+  const language = locale === 'auto' ? detectLanguage(prose.map(part => part.text).join(' ')) : locale;
   for (const part of prose) {
-    for (const rule of expanded ? expandedLexicon : lexicon) {
+    for (const rule of expanded ? editorialRules.expandedLexical : editorialRules.lexical) {
       if ((locale === 'zh' && rule.category !== 'chinese') || (locale === 'en' && rule.category === 'chinese')) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
         const start = part.start + hit.index;
+        if (register === 'technical' && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
         const plain = hit[0].toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ');
         const alternative = simpleReplacements.get(plain);
         const replacement = alternative && /^[A-Z]/.test(hit[0]) ? alternative[0].toUpperCase() + alternative.slice(1) : alternative;
-        matches.push({ category: rule.category, start, end: start + hit[0].length, label: hit[0],
+        matches.push({ category: rule.category, ruleId: rule.id, start, end: start + hit[0].length, label: hit[0],
           reason: rule.reason, suggestion: replacement ? `Try “${replacement}” if it fits the context.` : rule.suggestion, replacement });
       }
     }
-    for (const rule of structural) {
-      if ('locale' in rule && locale !== 'auto' && rule.locale !== locale) continue;
+    for (const rule of editorialRules.structural) {
+      if (!('pattern' in rule) || !preset[rule.weight] || ('locale' in rule && locale !== 'auto' && rule.locale !== locale)) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
-        const start = part.start + hit.index;
-        matches.push({ category: 'structural', start, end: start + hit[0].length, label: rule.label, reason: rule.reason, suggestion: rule.suggestion });
+        if ((rule.id === 'bold-label' || rule.id === 'bold-list-density') &&
+          part.start + hit.index > 0 && text[part.start + hit.index - 1] !== '\n') continue;
+        const leading = hit[0].length - hit[0].trimStart().length;
+        const start = part.start + hit.index + leading;
+        structural.push(structuralMatch(rule.id, start, part.start + hit.index + hit[0].trimEnd().length));
       }
     }
     for (const hit of part.text.matchAll(/[—–“”‘’…]/g)) {
       const start = part.start + hit.index;
+      if (register === 'technical' && hit[0] === '–' && /\d/.test(text[start - 1] ?? '') && /\d/.test(text[start + 1] ?? '')) continue;
       const dash = /[—–]/.test(hit[0]);
       matches.push({ category: 'punctuation', start, end: start + 1, label: dash ? (hit[0] === '—' ? 'Em dash' : 'En dash') : 'Smart punctuation',
         reason: dash ? 'Repeated dash interruptions can give prose a predictable rhythm.' : 'Rich-text punctuation can survive a paste into a plain-text editor.',
@@ -163,35 +192,70 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     }
   }
   const lengths = prose.flatMap(part => sentences(part.text, part.start))
-    .map(sentence => ({ ...sentence, words: wordCount(sentence.text, locale) })).filter(sentence => sentence.words > 0);
+    .map(sentence => ({ ...sentence, words: wordCount(sentence.text, language) })).filter(sentence => sentence.words > 0);
   const words = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
   const mean = words / Math.max(1, lengths.length);
   const variance = lengths.length < 2 ? null
     : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
   const uniform = lengths.length >= 3 && variance !== null && variance <= 2;
-  if (uniform) {
-    const first = lengths[0];
-    matches.push({ category: 'structural', start: first.start, end: first.start + first.text.length,
-      label: 'Uniform sentence rhythm', reason: 'This passage uses sentences of very similar lengths.',
-      suggestion: 'Split one long idea or join two related short sentences where it helps the meaning.' });
+  const owners = scoringOwners(text.length, structural);
+  for (const match of matches) {
+    if (match.category === 'invisible') continue;
+    const owner = owners.covering(match);
+    if (owner) match.coveredBy = owner;
   }
-  const count = (category: Category) => matches.filter(match => match.category === category).length;
-  const clichés = count('vocabulary') + count('transition') + count('chinese');
-  const punctuation = count('punctuation');
-  const emDashes = matches.filter(match => match.label === 'Em dash').length;
-  const emDashesPer100Words = words ? emDashes * 100 / words : 0;
+  // Density consumes the unclaimed dash points once; underlying punctuation
+  // remains selectable for a mechanical edit.
+  const dashes = matches.filter(match => match.label === 'Em dash');
+  const emDashesPer100Words = words ? dashes.length * 100 / words : 0;
+  const eligibleDashes = dashes.filter(match => !match.coveredBy);
+  if (words && eligibleDashes.length >= 3 && eligibleDashes.length * 100 / words >= 3) {
+    const first = eligibleDashes[0];
+    owners.accepted.push(structuralMatch('dense-dashes', first.start, first.end));
+    for (const dash of eligibleDashes) dash.coveredBy = 'dense-dashes';
+  }
+  if (uniform) {
+    // Sentence-length uniformity is a document statistic. Anchor it to an
+    // unclaimed sentence so the highlight does not obscure a lexical edit.
+    const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
+    let cursor = 0;
+    const sentence = lengths.find(({ start, text: value }) => {
+      while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
+      return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
+    });
+    if (sentence) owners.accepted.push(structuralMatch('uniform-rhythm', sentence.start, sentence.start + sentence.text.trimEnd().length));
+  }
+  const scored = matches.filter(match => !match.coveredBy);
+  const count = (category: Category) => scored.filter(match => match.category === category).length;
+  const transitions = count('transition');
+  const vocabulary = count('vocabulary') + count('chinese');
+  const clichés = transitions + vocabulary;
+  const punctuation = matches.filter(match => match.category === 'punctuation').length;
+  const requiredCleanup = invisible.filter(match => match.replacement !== undefined).length;
+  const structurePoints = (key: StructuralMatch['ruleId']) => preset[structureById[key].weight];
+  const structuralWeight = owners.accepted.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
+  const structuralByWeight = (key: typeof editorialRules.structural[number]['weight']) => owners.accepted.reduce((sum, match) =>
+    sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
   const weights = {
-    invisible: Math.min(25, 5 * invisible.filter(match => match.replacement !== undefined).length),
-    clichés: Math.min(40, clichés * 4),
-    punctuation: Math.min(15, punctuation + Math.round(emDashesPer100Words)),
-    structure: Math.min(20, count('structural') * 5),
+    invisible: Math.min(25, 5 * requiredCleanup),
+    clichés: Math.min(40, clichés * preset.lexical),
+    punctuation: Math.min(15, count('punctuation') +
+      (words ? Math.round(eligibleDashes.filter(match => !match.coveredBy).length * 100 / words) : 0)),
+    structure: Math.min(20, structuralWeight),
   };
+  const naturalness = summarizeNaturalness({
+    directness: transitions * preset.lexical * 3 + structuralByWeight('setup') * 4,
+    rhythm: structuralByWeight('cadence') * 4 + (uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
+    specificity: vocabulary * preset.lexical * 3,
+    structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
+    cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
+  }, words > 0);
   return {
     score: Object.values(weights).reduce((sum, points) => sum + points, 0), weights,
     scoreMeaning: 'Rule-based surface tells and copy artifacts. The score does not estimate AI authorship.',
     offsetUnits: 'start/end: UTF-16 code units (zero-based, end exclusive). byteOffset: UTF-8 bytes (zero-based). line: one-based.',
-    locale, matches: addOffsets(text, matches),
-    counts: { invisible: invisible.length, clichés, punctuation, emDashes, structural: count('structural') },
+    locale, language, register, naturalness, matches: addOffsets(text, matches.concat(owners.accepted)),
+    counts: { invisible: invisible.length, clichés, punctuation, emDashes: dashes.length, structural: owners.accepted.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform },
     emDashesPer100Words, words,
   };

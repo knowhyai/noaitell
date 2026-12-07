@@ -68,3 +68,6 @@ mark.dashed{text-decoration-style:dashed}
 .finding-actions button{border:1px solid var(--line);background:#fff;border-radius:5px;padding:1px 8px;font-size:11px;cursor:pointer}
 .muted{color:var(--muted)}
 footer.privacy{font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:6px}
+.editorial-dimensions { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0; list-style: none; font-size: 12px; }
+.editorial-dimensions b { font-variant-numeric: tabular-nums; }
+[aria-label="自然文风诊断"] code { overflow-wrap: anywhere; }

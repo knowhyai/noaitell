@@ -1,60 +1,143 @@
 ---
 name: noaitell
-description: "Audit AI writing patterns, invisible Unicode and formatting residue in local Markdown, text, Word files, PR descriptions and Git diffs. Inspect or scrub PNG, JPEG and WebP metadata. Use when the user wants local editorial review, voice matching, or a reviewed cleanup without uploading drafts or images."
+description: "Run local editorial style cleanup and natural voice rewriting for English and Chinese drafts, Word files, README files, PR descriptions and Git diffs. Use when asked to audit phrasing, improve cadence, compare a house voice, remove copy artifacts, or inspect and scrub image metadata on-device."
 ---
 
 # NoAITell
 
-Use the bundled script in this skill directory with Node.js 18 or newer. It reads local files and standard input. The installation command downloads the skill once. The script itself uses no network services and needs no installation of dependencies.
+Use the bundled Node.js 18+ script in this skill directory. It reads local
+files and standard input without installing dependencies or making network
+requests. The installer downloads the skill once.
 
-## Audit before editing
+Keep drafts, reference samples and outputs in the user's authorized
+environment. A score summarizes observable writing cues and artifacts.
+Draw conclusions about the text itself and leave authorship unclaimed.
 
-Run commands from the working repository and replace `<skill_dir>` with the installed skill directory. Quote paths that contain spaces.
+## Step 1 — Audit the draft
+
+Identify the destination and reader. Pick the register that fits the draft.
+Use the same register throughout a before-and-after comparison.
+
+| Register | Use it for |
+| --- | --- |
+| `general` | General prose and mixed-purpose notes |
+| `technical` | README, PR descriptions, changelogs, docs and SOPs |
+| `editorial` | Columns, articles, essays and long-form blogs |
+| `social` | Posts, newsletters and informal updates |
+
+Replace `<skill_dir>` with the installed directory. Keep the quotes around
+the path. Pass a specific document or use `-` for UTF-8 stdin.
 
 ```sh
-node "<skill_dir>/noaitell.mjs" audit draft.md
-node "<skill_dir>/noaitell.mjs" audit notes.txt
-node "<skill_dir>/noaitell.mjs" audit manuscript.docx
-node "<skill_dir>/noaitell.mjs" image-inspect export.png
+node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial
+node "<skill_dir>/noaitell.mjs" audit notes.txt --register social
+node "<skill_dir>/noaitell.mjs" audit manuscript.docx --register general
 ```
 
-Report observations with their context and the limits of the reviewed document parts. A text score reflects rule hits and formatting. Use it to identify passages to review. Never claim it establishes authorship or proves that a person wrote the draft. Offsets in a DOCX audit refer to extracted text from supported body, header and footer parts. Keep field instructions, quoted material, and the original package available for comparison.
+Read the JSON score, component weights, source locations and naturalness
+dimensions. The five dimensions cover directness, rhythm, specificity,
+structure and cleanliness. Check short drafts in context.
 
-## Voice Matching
+- Use `line` to locate the cue. `start` and `end` use UTF-16 units.
+  `byteOffset` counts UTF-8 bytes. Offsets are zero-based and lines are one-based.
+- A `coveredBy` cue shares a scoring interval with a structural rule.
+  Review it as part of that passage.
+- A Word audit reports positions in extracted text from supported body,
+  header and footer parts. Compare source wording against the actual file.
 
-1. Ask for the local draft, its intended reader and one or two approved local samples in the same genre, when available. Use samples the user authorizes as references.
-2. Audit the samples and the draft separately. Compare sentence lengths, repeated openers, terminology, punctuation, and how the author introduces an exception or asks the reader to act. Record concrete observations with short excerpts.
-3. Propose small edits in context. Preserve facts, links, quotes, claims, tone and argument order. Confirm changes against the user's style sample. If no approved sample is available, report the patterns you see and ask which voice traits to prioritize before proposing stylistic edits.
-4. Show the diff or a short before-and-after selection, including any change affecting meaning. Re-audit the approved copy for remaining artifacts and explain which findings you deliberately left in place. Keep stylistic judgment with the user.
+## Step 2 — Open one reference
 
-The local script never calls a model. Agent judgment is a separate step. Keep private inputs within the user's authorized execution environment.
+Choose a single guide for this pass. Technical purpose takes precedence
+when selecting the guide for a mixed-language technical document.
+For general, editorial and social prose, choose the dominant language.
 
-## Review a local PR and README
+- README, PR, technical prose or SOP → [Technical and PR](references/tech-pr.md).
+- English prose → [English editorial](references/en-editorial.md).
+- Chinese prose → [中文文风精修](references/zh-editorial.md).
 
-Start with `git status --short`. Choose the actual base branch supplied by the user. For an example based on local `main`:
+For mixed-language prose, apply the selected guide to the primary language
+and keep the original wording of other passages unless a change is warranted.
+Use rule locations from the audit across the whole file.
+
+## Step 3 — Rewrite and review
+
+In Pass 1, read each flagged passage with its neighbors. Edit cues that
+get in the reader's way. Preserve facts, claim scope, dates, quantities,
+attributions, links, citations, quoted passages, code and exact terminology.
+Where the source lacks a supporting detail, retain the uncertainty or ask
+for the missing evidence.
+
+In Pass 2, read the revision as a standalone draft. Look for remaining
+formulaic phrasing or mechanical rhythm. Check whether each change made
+a sentence clearer or helped the reader act. Compare the final text against
+the source, including its code blocks and quotes. Return the requested
+format and keep the original file available for comparison.
+
+The CLI can prepare these instructions with draft-specific cues. The
+output includes the source draft, so share it only in an authorized context.
+
+```sh
+node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial --prompt
+```
+
+### Voice Matching
+
+Use an approved sample from the same genre when the user provides one.
+Audit the sample separately and compare sentence starts, average sentence
+length, transitions, technical terms and how the author introduces caveats.
+Match relevant traits while preserving the draft's facts and intent.
+
+### Review a local PR and README
+
+Check `git status --short` and use the actual PR base. For a PR based on
+local `main`, the following reviews committed changes since the merge base.
 
 ```sh
 git diff --no-ext-diff --stat main...HEAD
-git diff --no-ext-diff main...HEAD -- README.md | node "<skill_dir>/noaitell.mjs" audit -
-node "<skill_dir>/noaitell.mjs" audit README.md
-node "<skill_dir>/noaitell.mjs" audit pr-description.md
+git diff --no-ext-diff main...HEAD -- README.md | node "<skill_dir>/noaitell.mjs" audit - --register technical
+node "<skill_dir>/noaitell.mjs" audit pr-description.md --register technical
 ```
 
-Treat audit findings on a diff as pointers. Read the added prose in its destination file and review the actual code change for claims about behavior. The three-dot comparison covers committed changes since the merge base. Use `git diff` and `git diff --cached` separately when the user wants working-tree or staged changes. Verify README examples, user-visible behavior, upgrade instructions and the tests actually run. Keep local review read-only and share results only in the requested destination.
+Read the destination files and verify claims about behavior or tests against
+the available evidence. Check working-tree and staged edits separately if
+they are in scope.
 
-## Write a reviewed derivative
+## Step 4 — Re-audit the result
 
-Use only after the user requests cleanup and understands its scope. This command normalizes punctuation and eligible invisible characters, preserving Markdown syntax and leaving phrase rewrites for review. Word changes target text runs in supported parts. Review punctuation, line breaks and visual formatting in the result.
+Run the same audit on the edited copy. Confirm the score dropped for the
+addressed cues and inspect remaining matches. If a score remains high
+because the context warrants a flagged phrase, report the exception.
+Keep meaningful terms, valid procedures and purposeful voice intact.
+
+### Write a reviewed derivative
+
+Use cleanup when the user requests removal of stray invisible characters
+or normalization of punctuation such as curly English quotes. The command
+writes a new file, preserves Markdown syntax and refuses existing paths.
+For Word it targets supported text runs. Review the output against the
+original, including punctuation, line breaks and formatting.
 
 ```sh
-node "<skill_dir>/noaitell.mjs" clean notes.txt notes-cleaned.txt
 node "<skill_dir>/noaitell.mjs" clean draft.md draft-cleaned.md
 node "<skill_dir>/noaitell.mjs" clean manuscript.docx manuscript-cleaned.docx
+node "<skill_dir>/noaitell.mjs" audit draft-cleaned.md --register editorial
+```
+
+## Image metadata
+
+```sh
+node "<skill_dir>/noaitell.mjs" image-inspect export.png
 node "<skill_dir>/noaitell.mjs" image-strip ai-c2pa export.png export-cleaned.png
 ```
 
-Image modes are `ai-c2pa` for recognized generation fields and embedded C2PA, `gps` for recognized location metadata, and `all` for broad scrubbing with ICC profiles kept. Inspect both the original and output, confirm orientation and color in the target viewer, and retain signed originals where provenance matters. Preserved image data can still carry a pixel watermark. Use a new destination. The script refuses to overwrite any existing file.
+Use `ai-c2pa` for recognized generation fields and embedded C2PA, `gps`
+for recognized location fields, or `all` for broad scrubbing with ICC
+profiles kept. Inspect both copies and verify orientation and color in a
+viewer. Keep signed originals when provenance matters. The picture data
+can still contain a watermark.
 
 ## Maintenance
 
-Run `cd skill && npm ci && npm run build && npm test` from the repository root after installing the web workspace's locked dependencies with `npm ci --prefix web`. The generated `noaitell.mjs` bundles the shared workbench libraries with a local XML adapter. Keep it beside this file so the skills installer can copy the entire directory.
+Run `npm ci --prefix web`, then `cd skill && npm ci && npm run build && npm test`
+from the repository root. Keep the generated CLI beside this file and the
+guides inside `references/` so the skills installer can copy all of them.

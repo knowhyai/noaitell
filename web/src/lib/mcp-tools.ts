@@ -1,5 +1,7 @@
 import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type DashRule, type Locale, type Tone } from './ai-tell-engine';
 
+import { buildEditorialPrompt } from './editorial-prompt';
+import { registers, type Register } from './editorial-rules';
 import { analyzeReadabilityCadence } from './cadence-analyzer';
 import { auditWriting, isCliché, replacementChoices, rewriteAiTells } from './rewrite-engine';
 import { checkStyleGuide, MAX_RULES, validateStyleRules, type StyleRule } from './style-guide';
@@ -17,6 +19,8 @@ type ObjectSchema = { type: 'object'; properties: Record<string, Schema>; requir
 type Schema = (Scalar | ObjectSchema | { type: 'array'; items: ObjectSchema; maxItems: number; minItems?: number }) & { description?: string };
 type Option = { name: string; description: string; schema: Scalar };
 const localeSchema = { type: 'string', enum: ['auto', 'en', 'zh'], default: 'auto' } as const;
+
+const registerSchema = { type: 'string', enum: registers, default: 'general' } as const;
 
 function object(properties: Record<string, Schema>, required: string[]): ObjectSchema {
   return { type: 'object', properties, required, additionalProperties: false };
@@ -40,10 +44,9 @@ const ruleProperties = {
 } as const;
 
 export const mcpTools = [
-  tool('audit_ai_tells', 'Audit AI tells', 'Find rule-based surface cues and formatting artifacts with precise offsets.', {
-    name: 'locale', description: 'Language filter for phrase and structure matches.',
-    schema: { type: 'string', enum: ['auto', 'en', 'zh'], default: 'auto' },
-  }, ({ text, locale }) => auditAiTells(text, locale as Locale)),
+  defineTool('audit_ai_tells', 'Audit AI tells', 'Find rule-based surface cues and formatting artifacts with precise offsets.',
+    object({ text: textSchema, locale: { ...localeSchema, description: 'Language filter for phrase and structure matches.' }, register: registerSchema }, ['text']),
+    ({ text, locale, register }) => auditAiTells(text as string, locale as Locale, false, register as Register), 'audit'),
   tool('clean_invisible_chars', 'Clean invisible characters', 'Remove invisible copy artifacts and report code points and counts.', {
     name: 'normalizeQuotes', description: 'Straighten curly single and double quotation marks.',
     schema: { type: 'boolean', default: false },
@@ -61,11 +64,11 @@ export const mcpTools = [
     schema: { type: 'string', enum: ['concise', 'editorial', 'casual', 'technical'], default: 'editorial' },
   }, ({ text, tone }) => generateHumanizePrompt(text, tone as Tone)),
   defineTool('rewrite_ai_tells', 'Rewrite AI tells', 'Replace stock phrases and clean copy artifacts, with a before/after score and edit list.',
-    object({ text: textSchema, locale: localeSchema, stripMarkdown: { type: 'boolean', default: false },
+    object({ text: textSchema, locale: localeSchema, register: registerSchema, stripMarkdown: { type: 'boolean', default: false },
       emDashReplacement: { type: 'string', enum: ['comma', 'hyphen', 'parens'], default: 'comma' },
       customRules: { type: 'array', maxItems: MAX_RULES, items: object(ruleProperties, ['find', 'replace']) } }, ['text']),
-    ({ text, locale, stripMarkdown, emDashReplacement, customRules }) => rewriteAiTells(text as string, {
-      locale: locale as Locale, stripMarkdown: stripMarkdown as boolean, emDashReplacement: emDashReplacement as 'comma' | 'hyphen' | 'parens',
+    ({ text, locale, register, stripMarkdown, emDashReplacement, customRules }) => rewriteAiTells(text as string, {
+      locale: locale as Locale, register: register as Register, stripMarkdown: stripMarkdown as boolean, emDashReplacement: emDashReplacement as 'comma' | 'hyphen' | 'parens',
       customRules: customRules === undefined ? undefined : checkedRules(customRules, true),
     })),
   defineTool('check_style_guide', 'Check style guide', 'Match custom banned phrases with exact offsets and return a revised draft.',
@@ -81,6 +84,13 @@ export const mcpTools = [
       name: { type: 'string', minLength: 1, maxLength: 200 }, text: textSchema,
     }, ['name', 'text']) }, locale: localeSchema }, ['documents']),
     ({ documents, locale }) => batchAudit(documents as { name: string; text: string }[], locale as Locale)),
+  defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare a two-pass editorial rewrite prompt from the draft’s observable cues.',
+    object({ text: textSchema, locale: localeSchema, register: registerSchema }, ['text']),
+    ({ text, locale, register }) => {
+      const source = text as string;
+      const audit = auditWriting(source, locale as Locale, [], register as Register);
+      return { prompt: buildEditorialPrompt(source, audit), language: audit.language, register: audit.register };
+    }, 'audit'),
 ];
 
 function batchAudit(documents: { name: string; text: string }[], locale: Locale) {
