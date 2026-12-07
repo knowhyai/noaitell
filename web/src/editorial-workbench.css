@@ -117,3 +117,8 @@ body.flagship-page, body:has(.skill-install) {
 .tell-kind { font-size: 0.75rem; font-weight: 600; }
 .flagship-workbench .tab-count { display: inline-block; min-width: 2.2ch; }
 .flagship-workbench .tell-text { scrollbar-gutter: stable; }
+
+#local-workflows pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

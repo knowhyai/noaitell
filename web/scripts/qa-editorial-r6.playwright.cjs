@@ -113,7 +113,9 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
 
       await page.goto(base + '/skill/', { waitUntil: 'networkidle' });
       await expect(page.getByRole('heading', { name: 'Audit, edit, and verify a draft' })).toBeVisible();
-      await expect(page.locator('#local-workflows pre')).toContainText('--register technical');
+      const skillCommands = page.locator('#local-workflows pre');
+      await expect(skillCommands).toContainText('--register technical');
+      expect(await skillCommands.evaluate(pre => pre.scrollWidth)).toBe(await skillCommands.evaluate(pre => pre.clientWidth));
       await expect(page.getByRole('link', { name: 'Download Chrome extension (.zip)' })).toHaveAttribute('href', '/noaitell-chrome.zip');
       await page.getByRole('button', { name: 'Copy command' }).click();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('npx skills add knowhyai/noaitell');
