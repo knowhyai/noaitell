@@ -1,3 +1,4 @@
+import { hasPro, onProAccessChange, withCurrentPro } from './pro-access';
 import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type DashRule, type Tell } from './lib/ai-tell-engine';
 import { annotatedText, auditSamples, bindTellDetails, copyText, sideBySide, telemetry, tellDetailHint, tellLegend } from './tell-workbench';
 import { consumeUse, deviceStore, DAILY_LIMIT, WORD_LIMIT, usedToday } from './quota';
@@ -54,7 +55,7 @@ function mount(root: HTMLElement) {
   const diffButton = root.querySelector<HTMLButtonElement>('[data-instant-diff]');
   const copyButton = root.querySelector<HTMLButtonElement>('[data-instant-copy]')!;
   const checkbox = (name: string) => root.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.checked ?? false;
-  const allowance = () => `${DAILY_LIMIT - usedToday(deviceStore())} local cleanings left today · ${WORD_LIMIT} words per cleaning`;
+  const allowance = () => hasPro() ? 'Pro Active · Unlimited local cleaning' : `${DAILY_LIMIT - usedToday(deviceStore())} local cleanings left today · ${WORD_LIMIT} words per cleaning`;
 
   function render() {
     clearTimeout(timer);
@@ -110,7 +111,8 @@ function mount(root: HTMLElement) {
   source.addEventListener('input', () => { if (!composing) reset(true); });
   options.addEventListener('change', () => reset());
   root.querySelector('[data-instant-sample]')?.addEventListener('click', () => { source.value = page.sample; reset(); });
-  cleanButton?.addEventListener('click', () => {
+  if (cleanButton) onProAccessChange(() => { status.textContent = allowance(); });
+  cleanButton?.addEventListener('click', () => withCurrentPro(() => {
     const text = source.value;
     const quota = consumeUse(text, deviceStore());
     status.textContent = quota.message;
@@ -126,7 +128,7 @@ function mount(root: HTMLElement) {
       cleaned = result;
     } else cleaned = stripAiMarkdown(text, checkbox('paragraphs'));
     render();
-  });
+  }));
   diffButton?.addEventListener('click', () => { showDiff = !showDiff; render(); });
   copyButton.addEventListener('click', () => {
     const text = mode === 'audit' ? generateHumanizePrompt(source.value).prompt : cleaned?.text;

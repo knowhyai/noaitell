@@ -145,45 +145,45 @@ it('runs the bundled skill in isolation on text, stdin, DOCX and PNG', () => {
   }
 });
 
-it('keeps the four production payment and policy pages byte-for-byte equal to the approved baseline', async () => {
+it('keeps the four production payment and policy pages byte-for-byte equal to the reviewed Live-payment baseline', async () => {
   const { createHash } = await import('node:crypto');
   const baseline = {
-    pricing: '63ca90eda5750b9d7973bdd42a2fd7e81a49405a06ccc9da77997486ba261c31',
-    refund: '0c5ff46cd26ac188734f1dfcd1a82242519673b683b753f9a9f0c27f7a1ab61d',
-    terms: '56d883afb7f085184ddb53f9f1ec017fc13c69d4884a8cd25843fd402d308502',
-    privacy: '5f909dceab44239e8347b1283c8782368dca6bfd3b70c16ce1a35cdc6184b445',
+    pricing: '6777bfa7ce36c45fdf02c90c48ab48db5a3a8711578a82a431f6c02b785d38b2',
+    refund: 'c8b0ae45f6ada2555e1a5a668af5391e6f663c308127dba95e3d41c8ff5d5fca',
+    terms: '5f4b732add1be2ff0db8fc864ce2466b5918a8c4f9bf1ee58301fcc91289a2aa',
+    privacy: 'f4a7bd134bac1ee605c0c77be198c31a53ef5625f5de89dd91335c948176ccce',
   };
   for (const [slug, digest] of Object.entries(baseline)) {
     expect(createHash('sha256').update(built(slug)).digest('hex'), slug).toBe(digest);
   }
 });
 
-// SHA-256 of the approved files at origin/main (7a84e6b).
+// The Live upgrade refreshes payment files only. Ads, Waffo verification, routes and 0001 retain their baseline digests.
 it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => {
   const { createHash } = await import('node:crypto');
   const baseline = {
-    'pricing/index.html': 'b08a4df0d10bf2d7b003a71f403d1277d64d88d0484f68496e9e14c4b447b29b',
-    'refund/index.html': 'd89f549f9976c9f3576d89a92e2df5fe40f404d96fd0ea2e931f9ab9b596bb5b',
-    'terms/index.html': '17d7408e96cfe268953df47e1e7edfbadd6a256e5857915271234979085b79d5',
-    'privacy/index.html': '824379a66b95dfde00273044cabfd254fa6b9ce369fa84170dd3ebe09e27aae1',
-    'content/pages/pricing.json': 'e594fde7028dcb148dd2a123664c785a8f63ff330d831a489985dcfeb2c86604',
-    'content/pages/refund.json': 'e1fcac1ea2f227a44ead030e841c21f17e46b1d81e55da1770c91291d3c1ca4d',
-    'content/pages/terms.json': '02ce5340f2ade39a45c3e912a3cfd4e2c6394c08620ce88f3bfad93dcab209a6',
-    'content/pages/privacy.json': '8e815a9b95528db03053fb0693e86e7a134cea5c0b8941e1844e74ef4807dc51',
+    'pricing/index.html': '4ff0d26848aea3003795c3c20be6d201e458632d6770ce4b88b7fc444349c8e6',
+    'refund/index.html': 'd8a6e8d8867173c1d8c9b02062e08afd78b3c164b4d53f4a5cbf9e41b02614de',
+    'terms/index.html': '5c4facc214797481111f486594daf319d48dba2a118b4d93ab41088371aa3b7d',
+    'privacy/index.html': '82f835e1aba042f1f8229394d92738e696186a9da285921ccf6ad65fdda4fd53',
+    'content/pages/pricing.json': '85b35ff2b0f72eaa578337d7579905fb6b16d76b67d4247c86bd2159d681b845',
+    'content/pages/refund.json': '83e6918c5dbcf35506953d220a1f168cbd520100afe439dc537c8add9d73c6f0',
+    'content/pages/terms.json': '3b32c5255c4a6ce473b0e39922d759037ada9bcfc74eaad22839eec7dd32b0f6',
+    'content/pages/privacy.json': 'b55587c583cd875bab4f3bda7eb357693492a4be6f8b105c70890480d07465f0',
     'public/ads.txt': '12c6a5786aee791c469fc66a85cf7b5db8f91d47e54dc9be3370fababc081584',
     'public/.well-known/waffo-verify.txt': '862e3582ad6943210790e94cd377d10bde3ad5ea5d1326dc0c15c258c25b7901',
-    'vite.config.ts': '55390b24949bf47bdf7e2dafa1fd66e1718d57915f874591c2ef675837df3c9e',
+    'vite.config.ts': '75b1f2632c549bce8eab24258a6fa695ff75448c29873f7f2144768b4b2b9ead',
     'src/ads.ts': 'e6bd39d716acffe1ae38530aa9db8eb126dd2e7aafcd6aca00cbd75d269307b1',
-    'src/site.ts': 'e5b238ae8969b1c6dfe4452f9fc545508cad68169f48f26300b8bc8b52dda53d',
+    'src/site.ts': '4e76d46dd15fbbec4943ef9282626dca9201f45d114504216d14c4c601e06853',
     'scripts/consent.mjs': '66818c2d80a626bcc9297004c5c9313c6b4e334eb4e89175e8bade00330923fd',
     'scripts/analytics.mjs': '41214347ec48c6a410ab8a6e8da3d086233ad7897c934ed87cdb2670f977621d',
-    'functions/api/waffo/checkout.ts': 'a1f77d552ebac8326001b511bc5529ab86cf6ffe7f9d1c3c8e0a0179265d97df',
-    'functions/api/waffo/webhook.ts': 'f54bb939dcdc2d92dc25aebdcfd2ed2d5ba349bd807581858a8c4b38de5437be',
-    'functions/lib/events.ts': '58a359f382e2ecebc74587bc95d2872aebbbb3bfa8792dbbb55becff4e075a46',
-    'functions/lib/platform.ts': '87f5860c663c418ceb0b88c505014ff2dadd6401b19576a91bf609bd4fd9cd0e',
-    'functions/lib/waffo.ts': 'd486e61a7aacf1a7171e05bfc0c4b13ab51306415fb27d8f41e6b2ae4a06791f',
+    'functions/api/waffo/checkout.ts': '340bd07c40ec530117bad555b87c1b499cf180deffc729e90b4fb5f17e7b1487',
+    'functions/api/waffo/webhook.ts': 'b9f78c30d50b08a169f3512c6a41d053fcb31d297ba74d2cc36f26ad8f9ba4f0',
+    'functions/lib/events.ts': '3c94ed8447cf27033d4705ac9d46ea4137461a75fb551fca42137f7ffcbab680',
+    'functions/lib/platform.ts': '0179dcb29ffa36caca33f39c2c08f9c795949992d750579a4dff395346cc919a',
+    'functions/lib/waffo.ts': '296011fb433633661ea133a049e9d7de71f1df0bc9fd4dc46270357d31efd755',
     'migrations/0001_payments.sql': 'e1d3e1b52e71a7a53f489ed720ba51cde7827e0a338a93bfc4af756ed7155edd',
-    'wrangler.toml': 'a519dd8ecd0d1b2b5adce82e114d76386e2c8b31a867191309d05fdd5cdfb492',
+    'wrangler.toml': 'b3991ff0eb5fd535b3ceec545313ee2c50531422b9fa3ca3dc203d21321c1a5d',
     'public/_routes.json': '98f50ccac93217d28e39389d5aafa11d38ccd65d64c83223a462906517808068',
   };
   for (const [path, digest] of Object.entries(baseline)) {
@@ -193,5 +193,5 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
   const siteAsset = /<script type="module" crossorigin src="(\/assets\/site-[^"]+\.js)"/.exec(built('privacy'))?.[1];
   expect(siteAsset).toBeDefined();
   expect(createHash('sha256').update(readFileSync(resolve(root, 'dist', '.' + siteAsset))).digest('hex'))
-    .toBe('b5292f8d8fc1683c3f9ce2987b58335e78bac4eab0c99822191a72d25bd545de');
+    .toBe('5d4b8a54a243e570b8dd297927ce82bde1a8d07a0083bc8f4ae8ef34fe21990f');
 });

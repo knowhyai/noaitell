@@ -18,9 +18,22 @@ export default defineConfig(({ mode }) => ({
         const tags: HtmlTagDescriptor[] = analyticsTags(image || localWorkbench ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
           .map(tag => ({ ...tag, injectTo: 'head' as const }));
         if (localWorkbench) {
+          // Paint the HTML fallback only if the editor script cannot load.
+          // The access fetch stays asynchronous and does not delay rendering.
+          const workbench = context.bundle && Object.values(context.bundle).find(chunk =>
+            chunk.type === 'chunk' && chunk.moduleIds.includes(resolve(root, 'src/main.ts')));
+          if (workbench) {
+            const script = `<script type="module" crossorigin src="/${workbench.fileName}"`;
+            html = html.replace(script, script.replace('type="module"', 'type="module" blocking="render"'));
+          }
+          const accessSources = [
+            'https://noaitell.com/api/waffo/access',
+            'http://localhost:*/api/waffo/access',
+            'http://127.0.0.1:*/api/waffo/access',
+          ].join(' ');
           tags.unshift({ tag: 'meta', attrs: {
             'http-equiv': 'Content-Security-Policy',
-            content: "connect-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; form-action 'none'; base-uri 'none'",
+            content: `connect-src ${accessSources}; script-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; form-action 'none'; base-uri 'none'`,
           }, injectTo: 'head-prepend' });
         }
         if (!image) return { html, tags };

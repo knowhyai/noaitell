@@ -1,3 +1,4 @@
+import { hasPro, paintProStatus, onProAccessChange, proStatusMarkup, withCurrentPro } from './pro-access';
 import landing from '../content/locales/en/home.json';
 import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday } from './quota';
 import './style.css';
@@ -84,7 +85,7 @@ function fileRow(item:BatchItem){ const counts=item.counts?`${item.counts.invisi
  return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><span class="file-counts">${counts}</span><span class="file-status">${status}</span><span class="file-actions">${item.text&&!item.docx?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned||item.processed?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
 function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, done=batch.filter(i=>i.cleaned || i.processed).length;
  const mergeable=batch.some(i=>i.cleaned || i.processed?.text !== undefined);
- return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan). Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
+ return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">${hasPro() ? 'Pro includes unlimited batch cleanings.' : `Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan).`} Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
 function flagshipToolbar(has: boolean) {
   return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>Clean &amp; Rewrite Clichés</button>
     <button id="clean-artifacts" ${has?'':'disabled'}>Clean All Artifacts</button>
@@ -123,7 +124,7 @@ function render(){
  const legend=has&&nRender>0&&!stale&&showHighlights?`<div class="legend">${legendItems.map(([k,n])=>`<span class="legend-item"><i class="dot ${k}"></i>${n}</span>`).join('')}</div>`:'';
  const pills=xrayCounts(analysis.findings), nXray=has&&!stale?pills.invisible+pills.space+pills.typography:0;
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
- app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}</div>${flagship ? `<div class="editorial-register"><label for="editorial-register">Register</label>
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><div class="workbench-access"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${proStatusMarkup}</div>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}</div>${flagship ? `<div class="editorial-register"><label for="editorial-register">Register</label>
  <select id="editorial-register">${registers.map(value => `<option value="${value}" ${value === register ? 'selected' : ''}>${esc(registerPresets[value].label)}</option>`).join('')}</select>
  </div>` : `<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
@@ -144,6 +145,7 @@ ${fileZone()}
 </div></aside></div>
 <div class="drawer-scrim" data-drawer="close"></div>
 <nav class="mobile-bar"><span>Matches <b>${nActive}</b></span><button data-drawer="toggle">Review findings</button></nav></main>`;
+ if(hasPro())paintProStatus(app);
  if(activeTab==='edit')renderBackdrop();
  const output=document.querySelector<HTMLElement>('#xray-output'); if(output)output.scrollTop=xrayScroll;
  bind();
@@ -240,9 +242,9 @@ async function acceptFiles(files:FileLike[]){
 }
 // Every cleaning goes through the same daily allowance as pasted text, whatever its source.
 // "exhausted" means the allowance itself is spent, so a batch stops there; a plain "skipped" file costs nothing.
-function cleanFile(item:BatchItem): 'cleaned'|'skipped'|'exhausted'{ const skip=freeSkipReason(item.text); if(skip){ item.status='skipped'; item.note=skip; return 'skipped'; }
+function cleanFile(item:BatchItem): 'cleaned'|'skipped'|'exhausted'{ const skip=hasPro()?null:freeSkipReason(item.text); if(skip){ item.status='skipped'; item.note=skip; return 'skipped'; }
  if (flagship) {
-   if (usedToday(deviceStore()) >= DAILY_LIMIT) {
+   if (!hasPro() && usedToday(deviceStore()) >= DAILY_LIMIT) {
      item.note = quotaMessage = 'You have used today’s 3 free cleanings. Come back tomorrow.';
      return 'exhausted';
    }
@@ -291,7 +293,7 @@ function onClickDelegated(e:Event){ const el=(e.target as HTMLElement).closest<H
  else if(el.dataset.example)useExample(el.dataset.example);
  else if(el.classList.contains('xray-badge'))focusFinding(el.dataset.finding!);
  else if(el.dataset.fileOpen){const item=itemOf(el.dataset.fileOpen); if(item){sourceSize=item.size; loadText(item.text,item.name);}}
- else if(el.dataset.fileClean){const item=itemOf(el.dataset.fileClean); if(item){cleanFile(item);render();}}
+ else if(el.dataset.fileClean){const item=itemOf(el.dataset.fileClean); if(item)withCurrentPro(()=>{ if(item.status==='ready' && batch.includes(item)){cleanFile(item);render();} });}
  else if(el.dataset.fileDownload){const item=itemOf(el.dataset.fileDownload); if(item?.processed?.bytes) downloadBlob(cleanedName(item.name,true), new Blob([new Uint8Array(item.processed.bytes)],{type:docxType}));
  else if(item?.processed?.text !== undefined)downloadText(cleanedName(item.name),item.processed.text);
  else if(item?.cleaned)downloadText(resultName(item.name,!opts.plainText),item.cleaned.text);}
@@ -344,8 +346,8 @@ function bindVoicePanel(promptPreview: HTMLDetailsElement | null) {
 
 function bindFlagship() {
   const status = app.querySelector<HTMLElement>('[data-copy-status]');
-  app.querySelector('#clean-artifacts')?.addEventListener('click', () => cleanArtifacts(false));
-  app.querySelector('#clean-rewrite')?.addEventListener('click', () => cleanArtifacts(true));
+  app.querySelector('#clean-artifacts')?.addEventListener('click', () => withCurrentPro(() => cleanArtifacts(false)));
+  app.querySelector('#clean-rewrite')?.addEventListener('click', () => withCurrentPro(() => cleanArtifacts(true)));
   const discard = () => {
     rewriteResult = null;
     result = '';
@@ -423,11 +425,11 @@ if (flagship) editor?.addEventListener('paste', event => {
   onEditorInput();
 }); editor?.addEventListener('scroll',syncScroll); editor?.addEventListener('click',onCursor); editor?.addEventListener('select',onCursor); editor?.addEventListener('compositionstart',()=>{composing=true;if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;}}); editor?.addEventListener('compositionend',()=>{composing=false;onEditorInput()});
 document.querySelector('#clear')?.addEventListener('click',clearAll);document.querySelector('#rescan')?.addEventListener('click',()=>scan());document.querySelector('#hide')?.addEventListener('change',e=>{showHighlights=!(e.target as HTMLInputElement).checked;render()});
-document.querySelectorAll<HTMLInputElement>('[data-option]').forEach(i=>i.onchange=()=>{opts[i.dataset.option as keyof CleanOptions]=i.checked;render()});document.querySelector('#clean')?.addEventListener('click',()=>doClean());document.querySelector('#mobile-clean')?.addEventListener('click',()=>doClean());document.querySelector('#high')?.addEventListener('click',()=>doClean(true));document.querySelector('#copy')?.addEventListener('click',()=>{navigator.clipboard?.writeText(result);const btn=document.querySelector<HTMLButtonElement>('#copy');if(btn){btn.textContent='Copied ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy result';},1600);}});document.querySelector('#download')?.addEventListener('click',()=>{if(result)downloadText(resultName(sourceName,!opts.plainText),result);});document.querySelector('#restore')?.addEventListener('click',()=>{artifactResult=false;result='';lastClean=null;preview=false;activeTab='edit';render()});
+document.querySelectorAll<HTMLInputElement>('[data-option]').forEach(i=>i.onchange=()=>{opts[i.dataset.option as keyof CleanOptions]=i.checked;render()});document.querySelector('#clean')?.addEventListener('click',()=>withCurrentPro(()=>doClean()));document.querySelector('#mobile-clean')?.addEventListener('click',()=>withCurrentPro(()=>doClean()));document.querySelector('#high')?.addEventListener('click',()=>withCurrentPro(()=>doClean(true)));document.querySelector('#copy')?.addEventListener('click',()=>{navigator.clipboard?.writeText(result);const btn=document.querySelector<HTMLButtonElement>('#copy');if(btn){btn.textContent='Copied ✓';setTimeout(()=>{if(btn.isConnected)btn.textContent='Copy result';},1600);}});document.querySelector('#download')?.addEventListener('click',()=>{if(result)downloadText(resultName(sourceName,!opts.plainText),result);});document.querySelector('#restore')?.addEventListener('click',()=>{artifactResult=false;result='';lastClean=null;preview=false;activeTab='edit';render()});
 const input=document.querySelector<HTMLInputElement>('#file-input'), zone=document.querySelector<HTMLElement>('#dropzone'), pick=()=>input?.click?.();
 zone?.addEventListener('click',pick);zone?.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();pick();} });
 input?.addEventListener('change',()=>{ const files=input.files?Array.from(input.files):[]; input.value=''; if(files.length)void acceptFiles(files); });
-document.querySelector('#batch-clean')?.addEventListener('click',cleanAllFiles);document.querySelector('#batch-merge')?.addEventListener('click',()=>{ const done=batch.filter(item=>item.cleaned || item.processed?.text !== undefined); if(done.length)downloadText(mergeName(done.map(item=>item.name),!opts.plainText),mergeCleaned(done.map(item=>({name:item.name,text:item.processed?.text ?? item.cleaned!.text})))); });document.querySelector('#batch-zip')?.addEventListener('click', () => {
+document.querySelector('#batch-clean')?.addEventListener('click',()=>withCurrentPro(cleanAllFiles));document.querySelector('#batch-merge')?.addEventListener('click',()=>{ const done=batch.filter(item=>item.cleaned || item.processed?.text !== undefined); if(done.length)downloadText(mergeName(done.map(item=>item.name),!opts.plainText),mergeCleaned(done.map(item=>({name:item.name,text:item.processed?.text ?? item.cleaned!.text})))); });document.querySelector('#batch-zip')?.addEventListener('click', () => {
  const encoder = new TextEncoder();
  const entries = batch.flatMap(item => item.processed ? [{
    name: cleanedName(item.name, true), bytes: item.processed.bytes ?? encoder.encode(item.processed.text),
@@ -440,4 +442,15 @@ app.ondragover=e=>{ if(!hasFiles(e))return; e.preventDefault(); zone?.classList.
 app.ondragleave=e=>{ if(e.relatedTarget&&app.contains?.(e.relatedTarget as Node))return; zone?.classList.remove('dragging'); };
 app.ondrop=e=>{ if(!hasFiles(e))return; e.preventDefault(); zone?.classList.remove('dragging'); const files=e.dataTransfer?.files; if(files?.length)void acceptFiles(Array.from(files)); };
 if(typeof window!=='undefined')window.onresize=syncScroll;}
+onProAccessChange(() => {
+  if (hasPro() && batch.some(item => item.status === 'skipped' && item.note === freeSkipReason(item.text))) {
+    for (const item of batch) {
+      if (item.status === 'skipped' && item.note === freeSkipReason(item.text)) {
+        item.status = 'ready';
+        item.note = '';
+      }
+    }
+    render();
+  } else paintProStatus(app);
+});
 scan();

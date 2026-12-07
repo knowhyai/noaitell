@@ -2,49 +2,49 @@
   font-family: 'Lora';
   font-style: normal;
   font-weight: 400;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-0.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Lora';
   font-style: normal;
   font-weight: 500;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-1.ttf') format('truetype');
 }
 @font-face {
   font-family: 'Lora';
   font-style: normal;
   font-weight: 600;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-2.ttf') format('truetype');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 400;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-3.ttf') format('truetype');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 500;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-4.ttf') format('truetype');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 600;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-5.ttf') format('truetype');
 }
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
   font-weight: 700;
-  font-display: swap;
+  font-display: optional;
   src: url('/fonts/ac-6.ttf') format('truetype');
 }
 
@@ -1347,13 +1347,87 @@ input[type='email'] {
   color: var(--text);
   padding: 8px 12px;
 }
-#pro-notify form {
+#restore-pro {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  padding: clamp(16px, 3vw, 28px);
+  scroll-margin-block: 20px;
+}
+#restore-pro.checkout-return { outline: 2px solid var(--accent); outline-offset: 2px; }
+#restore-pro h2 { margin-top: 0; }
+#restore-pro form, .pricing-card-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
+  gap: 10px 16px;
+  align-items: end;
 }
-#pro-notify label { font-size: 14px; color: var(--body); width: 100%; }
+#restore-pro label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 224px;
+  min-width: 0;
+  font-size: 14px;
+}
+#restore-pro input[type='text'] {
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  padding: 8px 12px;
+}
+#restore-pro :is(button, a), .pricing-card-actions a { align-self: center; }
+.payment-status {
+  flex: 0 0 100%;
+  min-height: 3em;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.plans p.plan-price { color: var(--text); font: 400 30px/1.15 var(--serif); }
+.plans button:active, #restore-pro button:active { transform: scale(.97); }
+.pro-state {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pro-state[hidden], [data-pro-refresh-status]:empty { display: none; }
+[data-pro-refresh-status] {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  padding: 7px 10px;
+}
+.pro-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent);
+}
+.pro-state button { min-height: 32px; padding: 2px 8px; font-size: inherit; }
+.pricing-access { min-height: 40px; }
+.workbench-access {
+  min-width: 0;
+  flex: 1 1 250px;
+  display: grid;
+  align-items: center;
+  min-height: 36px;
+}
+.workbench-access > * { grid-area: 1 / 1; }
+.workbench-access.is-pro .quota-note { visibility: hidden; }
+@media (max-width: 420px) {
+  #restore-pro button { width: 100%; }
+}
 
 /* Related Guides Grid */
 .guide-links {

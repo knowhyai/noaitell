@@ -52,14 +52,17 @@ it('ships social cards, contact details, real static tool content and matching F
  }
  expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(32);
 });
-it('offers live Free access and a valid Pro email notification form', () => {
+it('offers Free access, all Live plans and a purchase verification form', () => {
  const html=readFileSync(resolve(root,'dist/pricing/index.html'),'utf8');
  expect(html).toContain('href="/#app">Free — use now');
  expect(html).toContain('type="email"');expect(html).toContain('required');
- expect(html).toContain('data-pro-notify');expect(html).not.toContain('Coming soon');
+ expect(html).toContain('data-pro-restore');
+ expect(html).toContain('Waffo.com Limited');
+ expect(html).not.toMatch(/Coming soon|test.checkout preview/i);
+ for (const plan of ['day', 'monthly', 'yearly']) expect(html).toContain(`data-checkout-plan="${plan}"`);
  for(const price of ['$4.99','$19.9','$199'])expect(html).toContain(price);
 });
-it('keeps home hierarchy, linked watermark details and preview pricing aligned', () => {
+it('keeps home hierarchy, linked watermark details and Live pricing aligned', () => {
  const home=pages.find(p=>p.slug==='');
  const source=JSON.parse(readFileSync(resolve(root,'content/pages/home.json'),'utf8'));
  for(const field of ['body','faqs','pricingCard']) expect(home[field]).toEqual(source[field]);
@@ -72,9 +75,18 @@ it('keeps home hierarchy, linked watermark details and preview pricing aligned',
  expect(html).toContain('U+200B U+034F U+2060 U+200B');
  expect(home.faqs.find(f=>f.answerHtml)?.answerHtml.match(/<a href=/g)).toHaveLength(5);
  expect(home.pricingCard).toContain('class="pricing-columns"');
- expect(home.pricingCard.toLowerCase()).toContain('pre-launch waffo test-checkout preview mode');
- expect(home.pricingCard.match(/href=/g)).toHaveLength(1);
+ expect(home.pricingCard).toContain('Unlimited local cleaning');
+ expect(home.pricingCard).toContain('href="/pricing/#restore-pro"');
+ for (const plan of ['day', 'monthly', 'yearly']) expect(home.pricingCard).toContain(`href="/pricing/#plan-${plan}"`);
  for(const price of ['$4.99','$19.9','$199']) expect(home.pricingCard).toContain(price);
  expect(readFileSync(resolve(root,'dist/llms.txt'),'utf8')).toContain('https://noaitell.com/');
  expect(readFileSync(resolve(root,'dist/404.html'),'utf8')).toContain('noindex');
+});
+
+it('allows only the Pro access endpoint in the local workbench network policy', () => {
+ const html = readFileSync(resolve(root, 'dist/index.html'), 'utf8');
+ const sources = html.match(/connect-src ([^;]+);/)?.[1].split(' ');
+ expect(sources).toContain('https://noaitell.com/api/waffo/access');
+ expect(sources?.every(source => source.endsWith('/api/waffo/access'))).toBe(true);
+ expect(html).toMatch(/<script type="module" blocking="render" crossorigin src="\/assets\/main-/);
 });
