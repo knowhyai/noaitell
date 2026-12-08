@@ -17,5 +17,6 @@
       "question": "Does this remove Google SynthID?",
       "answer": "No. Google SynthID and other pixel-level imperceptible watermarks are encoded in the image pixels. This tool only edits metadata and leaves the compressed image data intact."
     }
-  ]
+  ],
+  "closingSection": "\n<section><h2>When to use</h2><p>Inspect Content Credentials before sharing a file you are authorized to edit. Keep the signed original. Create a separate copy for a workflow that allows optional metadata cleanup, with any required provenance supplied as the recipient specifies.</p><h2>When not to use</h2><p>Do not strip Content Credentials to evade an AI disclosure, hide material edits from a reviewer, or claim another creator’s work. Keep signed records where a publisher or client requires them. See <a href=\"/acceptable-use/\">Acceptable Use</a>.</p></section>"
 }

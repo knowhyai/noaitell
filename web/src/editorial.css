@@ -72,6 +72,7 @@
 .guide-prose table { width: 100%; border-collapse: collapse; margin-block: 16px 22px; font-size: .92em; }
 .guide-prose caption { padding-bottom: 6px; text-align: left; color: var(--muted); }
 .guide-prose th, .guide-prose td { border: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.guide-prose[data-guide-addendum] th[scope="row"] { min-inline-size: 6.5rem; }
 .guide-prose th { background: var(--surface-subtle); color: var(--text); }
 .guide-column .faq { margin-top: 40px; }
 .editorial-content > .skill-install { margin-block: 24px 38px; padding: clamp(14px, 3vw, 28px); background: var(--card); border: 1px solid var(--border); border-radius: 10px; }

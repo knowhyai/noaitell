@@ -37,5 +37,6 @@
   "toolCopy": {
     "cleanLabel": "Clean text",
     "trustLine": "Processed in your browser · Not uploaded · 3 free uses a day · No sign-up"
-  }
+  },
+  "closingSection": "\n<section><h2>When to use</h2><p>Review a draft you are allowed to edit. Use the findings to fix stray copy characters, check punctuation and compare changes before you publish.</p><h2>When not to use</h2><p>Do not use cleanup to hide prohibited AI assistance, falsify authorship or skip a required disclosure. Keep your sources and any acknowledgments your reader requires. See <a href=\"/acceptable-use/\">Acceptable Use</a>.</p></section>"
 }
