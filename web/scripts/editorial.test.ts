@@ -148,12 +148,19 @@ it('runs the bundled skill in isolation on text, stdin, DOCX and PNG', () => {
 const trustFooter = /<nav class="footer-links" aria-label="About and policies">(?:<a [^>]+>[^<]+<\/a>){3}<\/nav>/;
 const restoreAnchor = '<div id="restore"></div>';
 const advertisingDisclosure = /\n<section id="advertising-cookies">[\s\S]*?<\/section>/;
+const socialCard = '<meta property="og:image" content="https://noaitell.com/og-image.png">'
+  + '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+  + '<meta name="twitter:card" content="summary_large_image">'
+  + '<meta name="twitter:image" content="https://noaitell.com/og-image.png">';
 
 function reviewedHtml(html: string) {
-  return html.replace(trustFooter, '').replace(restoreAnchor, '').replace(advertisingDisclosure, '');
+  const headEnd = html.indexOf('</head>');
+  const head = html.slice(0, headEnd).replace(socialCard, '<meta name="twitter:card" content="summary">');
+  const body = html.slice(headEnd).replace(trustFooter, '').replace(restoreAnchor, '').replace(advertisingDisclosure, '');
+  return head + body;
 }
 
-it('keeps the reviewed Live-payment HTML byte-for-byte after removing the three approved additions', async () => {
+it('keeps the reviewed Live-payment HTML byte-for-byte outside the approved edits', async () => {
   const { createHash } = await import('node:crypto');
   const baseline = {
     pricing: '6777bfa7ce36c45fdf02c90c48ab48db5a3a8711578a82a431f6c02b785d38b2',

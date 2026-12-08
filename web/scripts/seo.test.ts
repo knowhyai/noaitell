@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { extname, relative, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
@@ -44,6 +45,71 @@ const textFiles = walk(dist).filter(file => /\.(html|xml|txt|json|svg)$/.test(fi
 it('builds the 35 canonical routes and a 404 page', () => {
   expect(pages.map(routeOf).sort()).toEqual([...ROUTES].sort());
   expect(htmlFiles.map(routeOf)).toContain('/404.html');
+});
+
+it('ships a 1200×630 PNG and exactly one matching social card on every HTML page', () => {
+  const image = readFileSync(resolve(dist, 'og-image.png'));
+  expect(image.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  expect(image.toString('ascii', 12, 16)).toBe('IHDR');
+  expect([image.readUInt32BE(16), image.readUInt32BE(20)]).toEqual([1200, 630]);
+
+  const tags = [
+    ['property="og:image"', ORIGIN + '/og-image.png'],
+    ['property="og:image:width"', '1200'],
+    ['property="og:image:height"', '630'],
+    ['name="twitter:card"', 'summary_large_image'],
+    ['name="twitter:image"', ORIGIN + '/og-image.png'],
+  ];
+  for (const file of htmlFiles) {
+    const html = read(file);
+    for (const [attribute, content] of tags) {
+      expect(html.match(new RegExp(`<meta ${attribute}[^>]*>`, 'g')), name(file))
+        .toEqual([`<meta ${attribute} content="${content}">`]);
+    }
+  }
+});
+
+it('describes the browser-local AI text cleaner and identifies the site and its publisher on the homepage', () => {
+  const html = read(resolve(dist, 'index.html'));
+  const description = html.match(/<meta name="description" content="([^"]+)">/)?.[1] ?? '';
+  expect(description).toMatch(/AI text cleaner/);
+  expect(description).toContain('browser-local');
+  expect(description.length).toBeGreaterThanOrEqual(115);
+  expect(description.length).toBeLessThanOrEqual(150);
+
+  const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)]
+    .map(match => JSON.parse(match[1]!));
+  const identities = schemas.filter(schema => ['WebSite', 'Organization'].includes(schema['@type']));
+  expect(identities).toHaveLength(2);
+  expect(identities).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      '@type': 'WebSite', name: 'NoAITell', url: ORIGIN,
+      publisher: { '@id': ORIGIN + '/#organization' },
+    }),
+    expect.objectContaining({
+      '@type': 'Organization', '@id': ORIGIN + '/#organization', name: 'NoAITell',
+      url: ORIGIN, sameAs: ['https://github.com/knowhyai/noaitell'],
+    }),
+  ]));
+});
+
+it('allows the named AI crawlers and points them to llms.txt', () => {
+  const robots = read(resolve(dist, 'robots.txt'));
+  const allowed = robots.split(/\n\s*\n/).filter(group => /^Allow: \/$/m.test(group))
+    .flatMap(group => [...group.matchAll(/^User-agent: (.+)$/gm)].map(match => match[1]));
+  expect(allowed).toEqual(expect.arrayContaining([
+    '*', 'OAI-SearchBot', 'ChatGPT-User', 'GPTBot', 'PerplexityBot',
+    'ClaudeBot', 'Google-Extended', 'Applebot-Extended',
+  ]));
+  expect(robots).toMatch(/^#.*https:\/\/noaitell\.com\/llms\.txt$/m);
+});
+
+it('serves the exact IndexNow key and preserves the approved ads.txt bytes', () => {
+  const key = 'e4c8a1f3b7d24906a5e1c3f8b2d47609';
+  expect(readFileSync(resolve(dist, `${key}.txt`))).toEqual(Buffer.from(key));
+  // Approved ads.txt from the trust-page baseline in PR #14.
+  const ads = createHash('sha256').update(readFileSync(resolve(dist, 'ads.txt'))).digest('hex');
+  expect(ads).toBe('12c6a5786aee791c469fc66a85cf7b5db8f91d47e54dc9be3370fababc081584');
 });
 
 it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: declares exactly one canonical and one og:url, both its own trailing-slash address', (_route, file) => {
