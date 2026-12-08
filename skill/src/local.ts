@@ -4,14 +4,18 @@ import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { cadenceFromRhythm } from '../../web/src/lib/cadence-analyzer';
 import { clean, defaultOptions } from '../../web/src/engine';
 import { buildEditorialPrompt } from '../../web/src/lib/editorial-prompt';
-import { isRegister, registers, type Register } from '../../web/src/lib/editorial-rules';
+import { editorialRegisters, isRegister } from '../../web/src/lib/editorial-rules';
 import { auditWriting } from '../../web/src/lib/rewrite-engine';
 import { cleanDocx, readDocx } from '../../web/src/lib/docx-cleaner';
 import { inspectImageMetadata, stripImageMetadata, type StripMode } from '../../web/src/lib/image-metadata';
+import { editorialModes, protectedEditorialProse, zhVariants, type EditorialMode, type ZhVariant } from '../../web/src/lib/editorial-audit';
+import type { Locale } from '../../web/src/lib/ai-tell-engine';
+import { extractVoiceCard, MAX_SAMPLE_LENGTH, MAX_VOICE_SAMPLES } from '../../web/src/lib/voice-card';
 import { MAX_VOICE_SAMPLE_LENGTH } from '../../web/src/lib/voice-fingerprint';
 
 const commands = [
-  `audit <draft.md|draft.txt|draft.docx|-> [--register <${registers.join('|')}>] [--prompt] [--voice-sample <file>]`,
+  `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join('|')}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>]`,
+  'voice-card <sample1.md> [sample2.md ...] [--locale auto|en|zh] [--ban <phrase> ...]',
   'clean <draft.md|draft.txt|draft.docx> <new-output>',
   'image-inspect <image>',
   'image-strip <ai-c2pa|gps|all> <image> <new-output>',
@@ -48,21 +52,34 @@ function openDocx(bytes: Uint8Array) {
   return readDocx(bytes, adapter);
 }
 
-function printAudit(text: string, register: Register, prompt: boolean, voiceSample?: string) {
-  const audit = auditWriting(text, 'auto', [], register);
-  console.log(prompt ? buildEditorialPrompt(text, audit, { voiceSample }) :
-    JSON.stringify({ audit, cadence: cadenceFromRhythm(text, audit.rhythm, audit.language, register) }));
+function printAudit(text: string, { register, prompt, mode, zhVariant }: ReturnType<typeof auditOptions>, voiceSample?: string) {
+  const audit = auditWriting(text, 'auto', [], register, { mode, zhVariant });
+  if (prompt) console.log(buildEditorialPrompt(text, audit, { voiceSample, mode }));
+  else {
+    const cadence = cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
+    console.log(JSON.stringify({ audit, cadence }));
+  }
 }
 
 function auditOptions(args: string[]) {
-  let register: Register | undefined;
+  let register: typeof editorialRegisters[number] | undefined;
+  let mode: EditorialMode | undefined;
+  let zhVariant: ZhVariant | undefined;
   let prompt = false;
   let voiceFile: string | undefined;
   for (let index = 0; index < args.length; index++) {
     if (args[index] === '--register' && register === undefined) {
       const value = args[++index];
-      if (!isRegister(value)) throw new Error(`Expected --register <${registers.join('|')}>.`);
+      if (!isRegister(value)) throw new Error(`Expected --register <${editorialRegisters.join('|')}>.`);
       register = value;
+    } else if (args[index] === '--mode' && mode === undefined) {
+      const value = args[++index] as EditorialMode;
+      if (!editorialModes.includes(value)) throw new Error('Expected --mode safe|deep.');
+      mode = value;
+    } else if (args[index] === '--zh-variant' && zhVariant === undefined) {
+      const value = args[++index] as ZhVariant;
+      if (!zhVariants.includes(value)) throw new Error('Expected --zh-variant auto|zh-Hans|zh-Hant.');
+      zhVariant = value;
     } else if (args[index] === '--prompt' && !prompt) {
       prompt = true;
     } else if (args[index] === '--voice-sample' && voiceFile === undefined) {
@@ -73,11 +90,31 @@ function auditOptions(args: string[]) {
       throw new Error('Invalid audit option. Run with --help.');
     }
   }
-  return { register: register ?? 'general', prompt: prompt || voiceFile !== undefined, voiceFile } as const;
+  return { register: register ?? 'general', mode: mode ?? 'safe', zhVariant: zhVariant ?? 'auto', prompt: prompt || voiceFile !== undefined, voiceFile } as const;
 }
 
 function output(path: string, bytes: Uint8Array | string) {
   writeFileSync(path, bytes, { flag: 'wx' });
+}
+
+async function localVoiceCard(args: string[]) {
+  const files: string[] = [], extraBans: string[] = [];
+  let locale: Locale | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--locale' && locale === undefined) {
+      const value = args[++i] as Locale;
+      if (!['auto', 'en', 'zh'].includes(value)) throw new Error('Expected --locale auto|en|zh.');
+      locale = value;
+    } else if (arg === '--ban' && args[i + 1] && !args[i + 1].startsWith('--')) {
+      extraBans.push(args[++i]);
+    } else if (!arg.startsWith('-')) files.push(arg);
+    else throw new Error('Invalid voice-card option. Run with --help.');
+  }
+  if (files.length < 1 || files.length > MAX_VOICE_SAMPLES) throw new Error('Expected 1–5 local writing files.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const samples = await Promise.all(files.map(async file => decoder.decode(await readInput(file, 4 * MAX_SAMPLE_LENGTH))));
+  console.log(JSON.stringify(extractVoiceCard(samples, locale, extraBans)));
 }
 
 async function run([command, ...args]: string[]) {
@@ -85,6 +122,7 @@ async function run([command, ...args]: string[]) {
     console.log(commands.map(usage => 'node noaitell.mjs ' + usage).join('\n'));
     return;
   }
+  if (command === 'voice-card') return localVoiceCard(args);
   if (command === 'image-strip' && args.length === 3) {
     const [mode, file, destination] = args;
     if (!['ai-c2pa', 'gps', 'all'].includes(mode)) throw new Error('Unknown image strip mode.');
@@ -115,7 +153,7 @@ async function run([command, ...args]: string[]) {
     if (ext === '.docx') {
       const document = openDocx(bytes);
       if (command === 'audit') {
-        printAudit(document.text, flags.register, flags.prompt, voiceSample);
+        printAudit(document.text, flags, voiceSample);
       } else {
         const serializer = new XMLSerializer();
         const adapter = {
@@ -129,7 +167,7 @@ async function run([command, ...args]: string[]) {
     }
     const source = decoder.decode(bytes);
     if (command === 'audit') {
-      printAudit(source, flags.register, flags.prompt, voiceSample);
+      printAudit(source, flags, voiceSample);
     } else {
       const { text, ...report } = clean(source, {
         ...defaultOptions, plainText: false, markdown: false, whitespace: false, tracking: false, typography: true,

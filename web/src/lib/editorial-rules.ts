@@ -1,10 +1,14 @@
+import { precisionRules } from './editorial-audit';
 import { chinese, chineseReviewPhrases, expandedChinese, expandedVocabulary, transitions, vocabulary } from './tell-lexicon';
 
 export const registers = ['general', 'technical', 'editorial', 'social'] as const;
-export type Register = typeof registers[number];
-export const isRegister = (value: unknown): value is Register => registers.some(register => register === value);
+export const editorialRegisters = [...registers, 'release-notes', 'pr-review', 'postmortem', 'fiction'] as const;
+export type Register = typeof editorialRegisters[number];
+export const isRegister = (value: unknown): value is Register => editorialRegisters.some(register => register === value);
+export const isTechnicalRegister = (register: Register) =>
+  register === 'technical' || register === 'release-notes' || register === 'pr-review' || register === 'postmortem';
 
-export const registerPresets = {
+const basePresets = {
   general: { label: 'General', lexical: 4, structure: 5, setup: 5, steps: 5, cadence: 5, engagement: 5,
     en: 'Use a plain, balanced voice appropriate to the audience.',
     zh: '使用清楚、平实且符合受众习惯的语气。' },
@@ -17,6 +21,14 @@ export const registerPresets = {
   social: { label: 'Social', lexical: 3, structure: 4, setup: 3, steps: 4, cadence: 6, engagement: 9,
     en: 'Keep a concise opening hook and a conversational voice. Keep a genuine question when it serves the reader.',
     zh: '保留简洁、有用的开头和自然口语。问题对读者有实际价值时予以保留。' },
+} as const;
+
+export const registerPresets = {
+  ...basePresets,
+  'release-notes': { ...basePresets.technical, label: 'Release notes' },
+  'pr-review': { ...basePresets.technical, label: 'PR review' },
+  postmortem: { ...basePresets.technical, label: 'Postmortem' },
+  fiction: { ...basePresets.editorial, label: 'Fiction', lexical: 2, cadence: 0 },
 } as const;
 
 function phrasePattern(phrases: readonly string[], bounded: boolean): RegExp {
@@ -148,7 +160,7 @@ export const structuralRules = [
     pattern: /(?:进行|开展|实施)(?:全面(?:深入)?|系统性?|深入|综合|细致|专项)(?:的)?(?:优化评估|梳理分析|分析梳理|分析研判|评估|分析|梳理|优化)|实现(?:高效率|高效)(?:的)?(?:落地推进|推进落地)/gu,
     label: '名词化僵化', reason: '虚动词和抽象名词拉长了一个可以直接表述的动作。',
     suggestion: '删去空泛的包装，直接写明要评估、分析、优化或实施什么。' },
-  { id: 'pr-claims', weight: 'structure', priority: 1, registers: ['technical'],
+  { id: 'pr-claims', weight: 'structure', priority: 1, registers: ['technical', 'pr-review', 'release-notes'],
     pattern: /\b(?:(?:this|the)[ \t]+(?:PR|pull request|change)[ \t]+(?:implements?|introduces?|delivers?|provides?)[ \t]+(?:a|an)[ \t]+(?:(?:comprehensive|robust|scalable|seamless|innovative)(?:,[ \t]*|[ \t]+)(?:and[ \t]+)?){2,4}(?:solution|implementation|approach|framework)|seamlessly[ \t]+integrates?[ \t]+with[ \t]+(?:the[ \t]+)?existing[ \t]+architecture)\b/gi,
     label: 'Unsupported PR claim', reason: 'The description makes a broad claim without naming a change or giving evidence.',
     suggestion: 'Describe the change, its reason, and how it was verified. Keep claims the source supports.', guidanceZh: '写明实际改动、原因和验证方式，只保留有依据的结论。' },
@@ -160,7 +172,7 @@ export const structuralRules = [
     suggestion: 'Use headings that help readers scan the document. Keep emoji where they carry meaning.', guidanceZh: '用标题帮助读者浏览，只保留传递实际含义的 Emoji。' },
 ] as const satisfies readonly StructuralRule[];
 
-export type StructuralId = typeof structuralRules[number]['id'];
-export const structureById = Object.fromEntries(structuralRules.map(rule => [rule.id, rule])) as Record<StructuralId, StructuralRule>;
+export type StructuralId = typeof structuralRules[number]['id'] | typeof precisionRules[number]['id'];
+export const structureById = Object.fromEntries([...structuralRules, ...precisionRules].map(rule => [rule.id, rule])) as Record<StructuralId, StructuralRule>;
 
 export const editorialRules = { lexical: lexicon, expandedLexical: expandedLexicon, structural: structuralRules } as const;

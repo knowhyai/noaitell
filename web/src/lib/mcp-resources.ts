@@ -4,11 +4,12 @@ import { lexiconEntries } from './tell-lexicon';
 
 export const scoringRubric = [
   '# AI Tell Score',
-  'The score describes surface cues; it does not estimate AI authorship.',
+  'The score summarizes observed editorial cues and copy artifacts.',
   '- Invisible characters: 5 points per removable match, capped at 25.',
-  '- Clichés: 3–4 points per scored match depending on register, capped at 40. A lexical match already covered by a structural cue adds zero points.',
-  '- Punctuation: 1 point per uncovered match plus the rounded density of uncovered em dashes per 100 words, capped at 15.',
-  '- Structure: Register weights by cue, capped at 20. Technical allows procedural steps. Low variance means at least three sentences with word-count variance at most 2.',
+  '- Clichés: 2–4 points per scored match depending on register, capped at 40. A lexical match already covered by a structural cue adds zero points.',
+  '- Punctuation: 1 point per uncovered match, capped at 15. The rewrite and batch tools also include rounded em-dash density in their existing score.',
+  '- Structure: Register weights by cue, capped at 20. The audit scores repeated sentence frames and nearby contrasts in context. A sentence-length variance statistic describes rhythm separately.',
+  'Safe mode reviews local structure and formatting. Deep mode adds stock openings, endings and author questions for unsupported claims. Read preservedNotes and the flagged spans in context before editing.',
   'Five naturalness indicators describe directness, rhythm, specificity, structure, and cleanliness on a 0–100 scale. Higher values indicate fewer observed cues.',
 ].join('\n\n');
 
