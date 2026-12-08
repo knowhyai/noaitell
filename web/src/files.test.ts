@@ -93,14 +93,14 @@ describe('merged export and report', () => {
   it('writes a report that states what was found, cleaned or skipped for each file', () => {
     const report = batchReport([
       { name: 'draft.md', status: 'cleaned', note: '9 changes', counts: { invisible: 12, space: 1, typography: 2, watermark: 0 } },
-      { name: 'long.txt', status: 'skipped', note: 'Over 500 words per cleaning on the Free plan', counts: { invisible: 0, space: 0, typography: 0, watermark: 0 } },
+      { name: 'long.txt', status: 'skipped', note: 'Over 2,000 words per cleaning on the Free plan', counts: { invisible: 0, space: 0, typography: 0, watermark: 0 } },
       { name: 'scan.pdf', status: 'error', note: 'Not a text file' },
       { name: 'pending.md', status: 'ready', note: '' },
     ]);
     expect(report).toBe(
       'NoAITell batch report\n4 files · processed locally in your browser, nothing was uploaded\n\n' +
       'draft.md\n  Found: 12 invisible characters, 1 unusual space, 2 typography\n  Cleaned: 9 changes\n\n' +
-      'long.txt\n  Found: 0 invisible characters, 0 unusual spaces, 0 typography\n  Skipped: Over 500 words per cleaning on the Free plan\n\n' +
+      'long.txt\n  Found: 0 invisible characters, 0 unusual spaces, 0 typography\n  Skipped: Over 2,000 words per cleaning on the Free plan\n\n' +
       'scan.pdf\n  Failed: Not a text file\n\n' +
       'pending.md\n  Ready: not cleaned yet\n\n' +
       'Summary: 1 of 4 files cleaned. Counts are rule matches, not evidence of AI authorship.\n');
@@ -108,8 +108,8 @@ describe('merged export and report', () => {
 
   it('formats sizes and explains the free limit', () => {
     expect([0, 1023, 1536, 20 * 1024, 2 * MB].map(formatSize)).toEqual(['0 B', '1023 B', '1.5 KB', '20 KB', '2.0 MB']);
-    expect(freeSkipReason('word '.repeat(501))).toBe('Over 500 words per cleaning on the Free plan');
-    expect(freeSkipReason('word '.repeat(500))).toBeNull();
+    expect(freeSkipReason('word '.repeat(2001))).toBe('Over 2,000 words per cleaning on the Free plan');
+    expect(freeSkipReason('word '.repeat(2000))).toBeNull();
   });
 });
 

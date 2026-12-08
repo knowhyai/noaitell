@@ -279,9 +279,9 @@ it('blocks the fourth cleaning while keeping source and the previous result avai
 
 it('refuses oversized cleaning without consuming an allowance', async () => {
   const app = await mount();
-  app.input('word '.repeat(501));
+  app.input('word '.repeat(2001));
   app.click('#clean');
-  expect(app.html()).toContain('Free cleaning supports up to 500 words per use');
+  expect(app.html()).toContain('Free cleaning supports up to 2,000 words per use');
   app.input('Short draft');
   app.click('#clean');
   expect(app.html()).toContain('2 free uses left today');

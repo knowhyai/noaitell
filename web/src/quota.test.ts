@@ -11,12 +11,12 @@ describe('device quota', () => {
   expect(consumeUse('A draft',store,new Date(2026,10,5,0)).ok).toBe(true);
   expect(usedToday(store,new Date(2026,10,5,0))).toBe(1);
  });
- it('allows exactly 500 words and does not charge invalid input', () => {
+ it('allows exactly 2,000 words and does not charge invalid input', () => {
   const store=storage();
   expect(consumeUse('',store,date).ok).toBe(false);
-  expect(consumeUse('word '.repeat(501),store,date).ok).toBe(false);
+  expect(consumeUse('word '.repeat(2001),store,date).ok).toBe(false);
   expect(usedToday(store,date)).toBe(0);
-  expect(consumeUse('word '.repeat(500),store,date).ok).toBe(true);
+  expect(consumeUse('word '.repeat(2000),store,date).ok).toBe(true);
   expect(countWords('hello, world!')).toBe(2);
   expect(countWords('中文测试')).toBeGreaterThan(0);
  });

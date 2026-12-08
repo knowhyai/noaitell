@@ -56,7 +56,7 @@
     visibility: hidden;
   }
 }
-body.flagship-page, body:has(.skill-install) {
+body.flagship-page, body.growth-page, body:has(.skill-install) {
   --serif: 'Lora Local', Georgia, serif;
   --font: 'DM Sans Local', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans SC', sans-serif;
   font-family: var(--font);
@@ -148,3 +148,8 @@ body.flagship-page, body:has(.skill-install) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+
+.file-inspection summary { cursor: pointer; color: var(--accent); }
+.file-inspection ul { margin: 0.4rem 0; padding-inline-start: 1.25rem; }
+.file-inspection li { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -223,6 +223,13 @@ a {
 a:hover { color: var(--accent-hover); }
 a:active { color: var(--accent-active); }
 
+@media (prefers-reduced-motion: reduce) {
+  body, button, a, .faq-card, .faq-icon, .faq-card::details-content, .group-head .chev { transition: none; }
+  .faq-card[open] .faq-answer { animation: none; }
+  button:active:not(:disabled) { transform: none; }
+}
+
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1595,11 +1602,6 @@ input[type='email'] {
   .footer-links { font-size: 13px; gap: 0 5px; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  body, button, a, .faq-card, .faq-icon, .faq-card::details-content, .group-head .chev { transition: none; }
-  .faq-card[open] .faq-answer { animation: none; }
-  button:active:not(:disabled) { transform: none; }
-}
 
 /* Editorial workbench */
 

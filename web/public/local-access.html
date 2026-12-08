@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="connect-src https://noaitell.com/api/waffo/access http://localhost:*/api/waffo/access http://127.0.0.1:*/api/waffo/access; script-src 'unsafe-inline'; default-src 'none'; base-uri 'none'; form-action 'none'">
+<title>NoAITell Pro access</title>
+</head>
+<body>
+<script>
+window.addEventListener('message', async event => {
+  const { data } = event;
+  if (window.parent === window || event.source !== window.parent || event.origin !== location.origin ||
+      data?.type !== 'noaitell:access' || typeof data.id !== 'number' || !['GET', 'DELETE'].includes(data.method)) return;
+  let ok = false, access = null;
+  try {
+    const response = await fetch('/api/waffo/access', { method: data.method, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    ok = response.ok;
+    if (ok && data.method === 'GET') access = await response.json();
+  } catch { ok = false; }
+  window.parent.postMessage({ type: 'noaitell:access-result', id: data.id, ok, access }, location.origin);
+});
+</script>
+</body>
+</html>

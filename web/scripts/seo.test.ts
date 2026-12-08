@@ -19,6 +19,9 @@ const ROUTES = [
   '/guides/zero-width-spaces-in-ai-text/',
   '/guides/',
   '/skill/',
+  '/integrations/', '/integrations/chatgpt/', '/integrations/chrome-extension/', '/integrations/claude-code/', '/integrations/codex/',
+  '/integrations/cursor/', '/integrations/mcp/', '/integrations/vscode/',
+  '/vs/', '/vs/noaitell-vs-exiftool/', '/vs/noaitell-vs-watermarks-remover/',
   '/about/', '/contact/', '/acceptable-use/',
   '/', '/ai-tell-checker/', '/ai-text-watermark-remover/', '/ai-watermark-checker/', '/chatgpt-watermark/', '/claude-watermark/', '/gemini-ai-watermark/', '/grok-watermark/', '/invisible-character-remover/', '/markdown-cleaner/', '/mcp/', '/png-prompt-viewer/', '/pricing/', '/privacy/', '/refund/', '/remove-ai-metadata/', '/remove-ai-watermark-from-text/', '/remove-c2pa/', '/remove-em-dashes/', '/synthid-detector/', '/terms/', '/textgrain/'];
 /** A canonical route: slash-separated lower-case words, each followed by a slash. */
@@ -38,11 +41,12 @@ function targetOf(href: string, file: string): string | 'external' {
   return resolve(dist, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''));
 }
 
-const htmlFiles = walk(dist).filter(file => file.endsWith('.html'));
+// The access frame is an internal runtime asset with no public landing route.
+const htmlFiles = walk(dist).filter(file => file.endsWith('.html') && !file.endsWith('/local-access.html'));
 const pages = htmlFiles.filter(file => !file.endsWith('404.html'));
 const textFiles = walk(dist).filter(file => /\.(html|xml|txt|json|svg)$/.test(file) || !extname(file));
 
-it('builds the 35 canonical routes and a 404 page', () => {
+it('builds the 46 canonical routes and a 404 page', () => {
   expect(pages.map(routeOf).sort()).toEqual([...ROUTES].sort());
   expect(htmlFiles.map(routeOf)).toContain('/404.html');
 });
@@ -172,11 +176,12 @@ it.each(pages.map(file => [routeOf(file), file] as [string, string]))('%s: ships
     expect(typeof schema['@type']).toBe('string');
   }
   // Every page that embeds the cleaner describes it as software; the policy and pricing pages do not.
+  const growth = /^\/(?:integrations|vs)\//.test(routeOf(file));
   const application = schemas.filter(s => s['@type'] === 'SoftwareApplication');
-  if (html.includes('id="app"') || html.includes('data-image-studio')) {
+  if (growth || html.includes('id="app"') || html.includes('data-image-studio')) {
     expect(application).toHaveLength(1);
     for (const key of ['name', 'url', 'applicationCategory', 'operatingSystem', 'browserRequirements', 'description']) expect(application[0][key], key).toBeTruthy();
-    expect(application[0].url).toBe(ORIGIN + routeOf(file));
+    expect(application[0].url).toBe(ORIGIN + (growth ? '/' : routeOf(file)));
     expect(application[0].applicationCategory).toBe('UtilitiesApplication');
     expect(application[0].offers).toMatchObject({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
     expect(application[0].publisher).toMatchObject({ '@type': 'Organization', name: 'NoAITell', url: ORIGIN + '/' });

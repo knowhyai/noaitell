@@ -1,4 +1,5 @@
-import { unzipSync, zipSync } from 'fflate';
+import { zipSync } from 'fflate';
+import { readOfficeZip } from './office-zip';
 import { diffChars } from 'diff';
 import { auditWriting, rewriteAiTells, type RewriteOptions } from './rewrite-engine';
 
@@ -10,7 +11,6 @@ const XML_NS = 'http://www.w3.org/XML/1998/namespace';
 const editablePart = /^word\/(?:document|header[^/]*|footer[^/]*)\.xml$/u;
 const separators = new Set(['br', 'cr', 'tab', 'ptab', 'drawing', 'pict', 'object', 'fldChar', 'instrText',
   'del', 'moveFrom', 'sym', 'softHyphen', 'noBreakHyphen', 'footnoteReference', 'endnoteReference']);
-const MAX_EXPANDED_BYTES = 24 * 1024 * 1024;
 const encoder = new TextEncoder();
 
 function* childElements(parent: Element): Iterable<Element> {
@@ -42,19 +42,7 @@ function textGroups(doc: XMLDocument) {
 const groupText = (nodes: Element[]) => nodes.map(node => node.textContent ?? '').join('');
 
 export function readDocx(bytes: Uint8Array, parser: Pick<DOMParser, 'parseFromString'> = new DOMParser()) {
-  let expanded = 0;
-  let entries = 0;
-  const names = new Set<string>();
-  const files = unzipSync(bytes, { filter: file => {
-    if (!file.name || file.name === '__proto__' || file.name.startsWith('/') ||
-      file.name.includes('\\') || file.name.split('/').includes('..') || names.has(file.name)) {
-      throw new Error('The Word archive contains invalid part names.');
-    }
-    names.add(file.name);
-    expanded += Math.max(file.originalSize, file.compression === 0 ? file.size : 0);
-    if (++entries > 3000 || expanded > MAX_EXPANDED_BYTES) throw new Error('This Word archive exceeds the local expansion limit.');
-    return true;
-  } });
+  const files = readOfficeZip(bytes);
   if (!Object.hasOwn(files, 'word/document.xml') || !Object.hasOwn(files, '[Content_Types].xml')) {
     throw new Error('A Word document must contain word/document.xml and [Content_Types].xml.');
   }

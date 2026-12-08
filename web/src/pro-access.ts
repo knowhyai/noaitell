@@ -37,14 +37,61 @@ function scheduleExpiry() {
   else expiryTimer = setTimeout(scheduleExpiry, Math.min(remaining, 2_147_483_647));
 }
 
+let accessFrame: HTMLIFrameElement | undefined;
+let accessFrameReady: Promise<void> | undefined;
+let accessRequestId = 0;
+
+export async function requestProAccess(method: 'GET' | 'DELETE') {
+  // The workbench blocks all connections. Only the entitlement frame can make
+  // the fixed access request, and it receives a method and request ID only.
+  if (!document.querySelector('meta[data-local-workbench]')) {
+    const response = await fetch('/api/waffo/access', { method, cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    return { ok: response.ok, access: response.ok && method === 'GET' ? await response.json() : null };
+  }
+  if (!accessFrame) {
+    const frame = document.createElement('iframe');
+    accessFrame = frame;
+    frame.hidden = true;
+    frame.title = 'NoAITell Pro access';
+    frame.src = '/local-access.html';
+    accessFrameReady = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        frame.remove();
+        accessFrame = undefined;
+        accessFrameReady = undefined;
+        reject(new Error('Pro access frame did not load.'));
+      }, 5000);
+      frame.addEventListener('load', () => { clearTimeout(timeout); resolve(); }, { once: true });
+    });
+    document.body.append(frame);
+  }
+  const frame = accessFrame;
+  await accessFrameReady;
+  return new Promise<{ ok: boolean; access: unknown }>((resolve) => {
+    const id = ++accessRequestId;
+    const finish = (result: { ok: boolean; access: unknown }) => {
+      clearTimeout(timeout);
+      window.removeEventListener('message', receive);
+      resolve(result);
+    };
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== location.origin || event.source !== frame.contentWindow ||
+          event.data?.type !== 'noaitell:access-result' || event.data.id !== id) return;
+      finish({ ok: event.data.ok === true, access: event.data.access });
+    };
+    const timeout = setTimeout(() => finish({ ok: false, access: null }), 5500);
+    window.addEventListener('message', receive);
+    frame.contentWindow?.postMessage({ type: 'noaitell:access', id, method }, location.origin);
+  });
+}
+
 export function refreshProAccess() {
   if (pending) return pending;
   const batch = revision;
   pending = (async () => {
     try {
-      const response = await fetch('/api/waffo/access', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-      if (!response.ok) return false;
-      const result = await response.json();
+      const { ok, access: result } = await requestProAccess('GET');
+      if (!ok) return false;
       if (batch === revision) {
         applyProAccess(result);
         const message = document.querySelector<HTMLElement>('[data-pro-refresh-status]');

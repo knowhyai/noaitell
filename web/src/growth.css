@@ -1,0 +1,86 @@
+.growth-page .page-intro,
+.growth-page .growth-content {
+  max-width: 880px;
+}
+.growth-page .growth-content {
+  display: grid;
+  gap: 2rem;
+}
+.growth-section, .growth-code, .growth-links li {
+  min-width: 0;
+}
+.growth-content > .growth-section { margin: 0; }
+.growth-section h2 { margin: 0 0 0.85rem; }
+.growth-code, .growth-note {
+  color: var(--text);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+}
+.growth-code > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.growth-code pre {
+  margin: 0.75rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.growth-code p,
+.growth-note p { margin: 0.5rem 0 0; }
+.growth-code [data-copy-result] { min-height: 1.5em; }
+.growth-note .growth-code { margin-top: 0.5rem; }
+.growth-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.growth-links a {
+  display: grid;
+  align-content: start;
+  text-decoration: none;
+  gap: 0.25rem;
+  height: 100%;
+  padding: 1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.growth-links a strong { text-decoration: underline; }
+.growth-links a span { color: var(--body); }
+.growth-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--card);
+  color: var(--text);
+}
+.growth-table caption {
+  text-align: start;
+  color: var(--muted);
+  margin-bottom: 0.5rem;
+}
+.growth-table th, .growth-table td {
+  border: 1px solid var(--border);
+  padding: 0.75rem;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.growth-table th { background: var(--surface-subtle); }
+.growth-table thead th:first-child { width: 23%; }
+.growth-sources { font-size: 0.9rem; }
+.growth-page :is(a, button, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (max-width: 480px) {
+  .growth-table th, .growth-table td { padding: 0.45rem; }
+}

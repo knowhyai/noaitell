@@ -1,4 +1,4 @@
-import { paintProStatus, onProAccessChange, refreshProAccess, replaceProAccess } from './pro-access';
+import { paintProStatus, onProAccessChange, refreshProAccess, replaceProAccess, requestProAccess } from './pro-access';
 import { initAds, installAdPlacementBridge } from './ads';
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   initAds();
@@ -51,7 +51,7 @@ if (document?.querySelector?.('#app, [data-instant], [data-pro-state]')) {
     if (!button) return;
     button.disabled = true;
     try {
-      const response = await fetch('/api/waffo/access', { method: 'DELETE' });
+      const response = await requestProAccess('DELETE');
       if (!response.ok) throw new Error('Sign-out failed');
       replaceProAccess(null);
     } catch {

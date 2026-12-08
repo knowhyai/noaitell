@@ -18,6 +18,12 @@ export default defineConfig(({ mode }) => ({
         const localWorkbench = context.path === '/' || context.path === '/index.html';
         const tags: HtmlTagDescriptor[] = analyticsTags(image || localWorkbench ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
           .map(tag => ({ ...tag, injectTo: 'head' as const }));
+        if (localWorkbench || ['integrations', 'vs', 'pricing'].includes(slug)) {
+          // Keep the keyboard outline available from the first paint.
+          tags.push({ tag: 'style', attrs: { 'data-keyboard-focus': '' },
+            children: 'a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[role="button"]:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',
+            injectTo: 'head-prepend' });
+        }
         if (localWorkbench || watermarkTimelineSlugs.includes(slug)) {
           // Paint the HTML fallback only if the editor script cannot load.
           // The access fetch stays asynchronous and does not delay rendering.
@@ -29,14 +35,10 @@ export default defineConfig(({ mode }) => ({
           }
         }
         if (localWorkbench) {
-          const accessSources = [
-            'https://noaitell.com/api/waffo/access',
-            'http://localhost:*/api/waffo/access',
-            'http://127.0.0.1:*/api/waffo/access',
-          ].join(' ');
           tags.unshift({ tag: 'meta', attrs: {
             'http-equiv': 'Content-Security-Policy',
-            content: `connect-src ${accessSources}; script-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; object-src 'none'; form-action 'none'; base-uri 'none'`,
+            'data-local-workbench': '',
+            content: "connect-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; frame-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'",
           }, injectTo: 'head-prepend' });
         }
         if (!image) return { html, tags };

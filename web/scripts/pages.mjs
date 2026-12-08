@@ -1,3 +1,4 @@
+import { growthPages } from '../content/growth.mjs';
 import { articleSchema, editorialNavigation, guideDirectory, loadGuides } from "./editorial.mjs";
 import { instantMarkup, instantType, mcpMarkup } from './workbench.mjs';
 import { imageMarkup, imageTool, toolNavigation } from './image-workbench.mjs';
@@ -55,6 +56,7 @@ export function collectPages(webRoot = root, locales = enabledLocales(loadLocale
     const dir = loc.code === 'en' ? resolve(webRoot, 'content/pages') : resolve(webRoot, 'content/locales', loc.code);
     if (!existsSync(dir)) continue;
     if (loc.code === "en") collected.push(...loadGuides(webRoot).map(guide => ({ ...guide, locale: loc.code, localeConf: loc })));
+    if (loc.code === 'en' && existsSync(resolve(webRoot, 'content/growth.mjs'))) collected.push(...growthPages.map(page => ({ ...page, locale: loc.code, localeConf: loc })));
     for (const file of readdirSync(dir).filter(n => n.endsWith('.json'))) {
       const page = JSON.parse(readFileSync(resolve(dir, file), 'utf8'));
       if (loc.code === 'en') {
@@ -139,17 +141,17 @@ export function renderFAQs(p) {
  return `<section class="faq"><h2>Frequently asked questions</h2>${p.faqs.map(f=>`<details class="faq-card"><summary>${esc(f.question)}<span class="faq-icon" aria-hidden="true">+</span></summary><div class="faq-answer"><p>${f.answerHtml ?? esc(f.answer)}</p></div></details>`).join('')}</section><script type="application/ld+json">${JSON.stringify(schema).replace(/</g,'\\u003c')}</script>`;
 }
 export function renderSoftwareSchema(p) {
- if (!p.tool && !imageTool(p.slug)) return '';
+ if (!p.tool && !imageTool(p.slug) && !p.growth) return '';
  const schema = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
-  name: p.slug ? `${p.h1} — NoAITell` : 'NoAITell — AI Text Cleaner',
-  url: BASE_URL + pathFor(p),
+  name: p.growth ? 'NoAITell' : p.slug ? `${p.h1} — NoAITell` : 'NoAITell — AI Text Cleaner',
+  url: BASE_URL + (p.growth ? '/' : pathFor(p)),
   applicationCategory: 'UtilitiesApplication',
   operatingSystem: 'Web, Chrome',
-  browserRequirements: imageTool(p.slug) ? 'Requires JavaScript. Processes images locally in your browser without uploading.'
+  browserRequirements: p.growth ? 'Requires JavaScript. Processes supported files locally in your browser without uploading.' : imageTool(p.slug) ? 'Requires JavaScript. Processes images locally in your browser without uploading.'
     : 'Requires JavaScript. Processes text locally in your browser without uploading.',
-  description: p.description,
+  description: p.growth ? 'Browser-based file hygiene and editorial review.' : p.description,
   offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   publisher: { '@type': 'Organization', name: 'NoAITell', url: BASE_URL + '/' },
  };
@@ -163,7 +165,7 @@ function localeLink(pages, p, slug) {
 const escapeHref = href => esc(href);
 function cleanerMarkup(p, flagship, dedicated) {
   if (!p.tool) return '';
-  const fallback = `<main><h2>Check and clean your text</h2><p>Your text stays on this device. Free: 3 uses/day, 500 words per use.</p><label for="static-editor">Source text</label><textarea id="static-editor" placeholder="Paste or type text to check locally…"></textarea><button class="primary" disabled>${esc(p.toolCopy?.cleanLabel ?? '')}</button><p class="trust-line">${esc(p.toolCopy?.trustLine ?? '')}</p><noscript><p>Enable JavaScript to inspect and clean text locally.</p></noscript></main>`;
+  const fallback = `<main><h2>Check and clean your text</h2><p>Your text stays on this device. Free: 3 uses/day, 2,000 words per use.</p><label for="static-editor">Source text</label><textarea id="static-editor" placeholder="Paste or type text to check locally…"></textarea><button class="primary" disabled>${esc(p.toolCopy?.cleanLabel ?? '')}</button><p class="trust-line">${esc(p.toolCopy?.trustLine ?? '')}</p><noscript><p>Enable JavaScript to inspect and clean text locally.</p></noscript></main>`;
   if (p.slug === 'markdown-cleaner') return `<div id="app">${instantMarkup(p.slug, 'static-editor')}</div>`;
   const full = `<div id="app"${flagship ? ' data-workbench="flagship"' : ''} data-clarity-mask="true">${fallback}</div>`;
   return dedicated
@@ -179,7 +181,7 @@ const trustLinks = new Map([
 ]);
 
 const workbenchModes = [
-  ['/', 'Text &amp; .docx Proof Desk'],
+  ['/', 'Text &amp; File Proof Desk'],
   ['/remove-ai-metadata/', 'Image Metadata &amp; C2PA'],
   ['/skill/', 'Local Skill &amp; Extension'],
 ];
@@ -194,11 +196,12 @@ export function renderPage(p, pages = modulePages, locales = moduleLocales) {
  const dedicated = instantType(p.slug);
  const mcp = p.slug === 'mcp';
  const image = imageTool(p.slug);
- const localEditorialAssets = flagship || p.slug === 'skill'
+ const localEditorialAssets = flagship || p.slug === 'skill' || p.growth
   ? '<link rel="preload" href="/fonts/ac-2.ttf" as="font" type="font/ttf" crossorigin><link rel="preload" href="/fonts/ac-3.ttf" as="font" type="font/ttf" crossorigin><link rel="stylesheet" href="/src/editorial-workbench.css">'
   : '';
  // Freeze the existing payment and policy documents, including their related-guide list.
  const protectedPage = ['pricing', 'refund', 'terms', 'privacy'].includes(p.slug);
+ const growthNavigation = !protectedPage && !p.editorial && !p.editorialHub && !trustLinks.has(p.slug) && pages.some(q => q.growth);
  const htmlLang = esc(p.localeConf?.htmlLang ?? 'en');
  const noindex = p.localeConf?.indexable === false ? '<meta name="robots" content="noindex">' : '';
  const alternates = alternatesFor(p, localeGroups(pages, locales)).map(a => `<link rel="alternate" hreflang="${esc(a.hreflang)}" href="${esc(a.href)}">`).join('');
@@ -208,13 +211,16 @@ export function renderPage(p, pages = modulePages, locales = moduleLocales) {
  const navLink = (slug, label) => `<a href="/${slug}/"${p.slug === slug || p.slug?.startsWith(slug + "/") ? " aria-current=\"page\"" : ""}>${label}</a>`;
  const editorialLinks = protectedPage || !pages.some(q => q.slug === "guides") ? "" : navLink("guides", "Guides") + navLink("skill", "Skill");
  const guides = pages.filter(q => q.editorial);
- const utilityLinks = ["/guides/", "/skill/"].map(url => `<a href="${url}">${url === "/guides/" ? "Guides" : "Skill"}</a>`).join(`<span aria-hidden="true"> · </span>`);
+ const utilityLinks = ['<a href="/guides/">Guides</a>', '<a href="/skill/">Skill</a>', ...(growthNavigation ? [navLink('integrations', 'Integrations'), navLink('vs', 'Comparisons')] : [])].join(`<span aria-hidden="true"> · </span>`);
  const trustFooter = [...trustLinks].filter(([slug]) => pages.some(q => q.slug === slug))
    .map(([slug, label]) => navLink(slug, label)).join('');
- const links = pages.filter(q => (q.locale ?? 'en') === (p.locale ?? 'en') && q !== p && !q.editorial && !trustLinks.has(q.slug) && (!protectedPage || (!imageTool(q.slug) && !q.editorialHub))).map(q => `<li><a href="${escapeHref(pathFor(q))}">${esc(q.h1)}</a></li>`).join('');
+ const links = pages.filter(q => (q.locale ?? 'en') === (p.locale ?? 'en') && q !== p && !q.growth && !q.editorial && !trustLinks.has(q.slug) && (!protectedPage || (!imageTool(q.slug) && !q.editorialHub))).map(q => `<li><a href="${escapeHref(pathFor(q))}">${esc(q.h1)}</a></li>`).join('');
+ const growthLinks = ['/', '/remove-ai-metadata/', '/skill/', '/mcp/', '/pricing/']
+   .map(url => pages.find(page => pathFor(page) === url)).filter(Boolean)
+   .map(page => `<li><a href="${pathFor(page)}">${esc(page.h1)}</a></li>`).join('');
  const description = esc(p.metaDescription ?? p.description);
  const canonical = `${esc(BASE_URL)}${escapeHref(pathFor(p))}`;
- return `<!doctype html><html lang="${htmlLang}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="${protectedPage ? '#FAF9F5' : '#FAF8F4'}" media="(prefers-color-scheme: light)"><meta name="theme-color" content="${protectedPage ? '#111214' : '#121110'}" media="(prefers-color-scheme: dark)"><title>${esc(p.title)}</title><meta name="description" content="${description}"><meta property="og:site_name" content="NoAITell"><meta property="og:title" content="${esc(p.title)}"><meta property="og:description" content="${description}"><meta property="og:url" content="${canonical}"><meta property="og:type" content="website">${SOCIAL_CARD}<meta name="twitter:title" content="${esc(p.title)}"><meta name="twitter:description" content="${description}"><!-- GSC verification is injected when VITE_GSC_VERIFICATION is configured. --><link rel="canonical" href="${canonical}">${noindex}${alternates}<link rel="icon" href="/favicon.svg"><script>${CONSENT_INIT}</script>${THEME_INIT_SCRIPT}<link rel="stylesheet" href="/src/style.css">${protectedPage ? '' : '<link rel="stylesheet" href="/src/image-studio.css">'}${editorial || hasTimeline ? "<link rel=\"stylesheet\" href=\"/src/editorial.css\">" : ""}${localEditorialAssets}${canonical === BASE_URL + "/" ? renderHomeSchemas() : ""}</head><body${flagship ? ' class="flagship-page"' : ''}><nav class="site-nav" aria-label="Main"><a class="brand" href="/">${protectedPage ? PAYMENT_BRAND_MARK : PROOF_BRAND_MARK} NoAITell</a>${protectedPage ? '<a href="/#tool-directory">Tools</a>' : toolNavigation(pathFor(p))}${editorialLinks}<a href="/mcp/">MCP</a><a href="${localeLink(pages, p, 'pricing')}">Pricing</a><a class="nav-privacy" href="${localeLink(pages, p, 'privacy')}">Privacy</a>${THEME_TOGGLE_BTN}</nav>${switcher}<section class="page-intro${editorial ? " editorial-intro" : ""}">${p.editorial ? `<p class="guide-topic"><a href="/guides/">Guides</a> / ${esc(p.topic)}</p>` : ""}<h1${p.heroTitle ? ' class="hero-title"' : ''}>${p.heroTitle ?? esc(p.h1)}</h1><p>${esc(p.description)}</p>${flagship ? '' : p.introExample ?? ''}</section>${workbenchNavigation(pathFor(p))}${cleanerMarkup(p, flagship, dedicated)}${mcp ? mcpMarkup() : ''}${image ? imageMarkup(p.slug) : ''}${flagship && p.introExample ? `<div class="page-content editorial-example">${p.introExample}</div>` : ''}<article class="page-content${editorial ? " editorial-content" : ""}${p.editorial ? " guide-layout" : ""}">${p.editorial ? editorialNavigation(p, guides) + "<div class=\"guide-column\">" : ""}${p.body}${renderFAQs(p)}${p.pricingCard ?? ''}${p.closingSection ?? ''}${p.editorial ? "</div>" : ""}</article>${p.editorial ? articleSchema(p, canonical, BASE_URL) : ""}${renderSoftwareSchema(p)}<nav id="tool-directory" class="page-content" aria-label="Related guides"><h2>Explore NoAITell</h2><ul class="guide-links">${links}</ul></nav><footer class="site-footer page-content"><div class="footer-primary"><div class="footer-links">${editorialLinks ? utilityLinks + `<span aria-hidden="true"> · </span>` : ""}<a href="${localeLink(pages, p, 'privacy')}">Privacy</a><span aria-hidden="true"> · </span><a href="${localeLink(pages, p, 'terms')}">Terms</a><span aria-hidden="true"> · </span><a href="${localeLink(pages, p, 'refund')}">Refund policy</a><span aria-hidden="true"> · </span><a href="mailto:noaitell@knowhy.net">noaitell@knowhy.net</a></div>${trustFooter ? `<nav class="footer-links" aria-label="About and policies">${trustFooter}</nav>` : ''}<span class="footer-badge">NoAITell · Runs locally in your browser · Never uploads ${image ? 'images' : 'text'}</span></div></footer><script type="module" src="/src/site.ts"></script>${p.tool && p.slug !== 'markdown-cleaner' ? '<script type="module" src="/src/main.ts"></script>' : ''}${dedicated ? '<script type="module" src="/src/instant-tools.ts"></script>' : ''}${mcp ? '<script type="module" src="/src/mcp-inspector.ts"></script>' : ''}${image ? '<script type="module" src="/src/image-studio.ts"></script>' : ''}${p.slug === "skill" ? "<script type=\"module\" src=\"/src/skill-showcase.ts\"></script>" : ""}</body></html>`;
+ return `<!doctype html><html lang="${htmlLang}"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="${protectedPage ? '#FAF9F5' : '#FAF8F4'}" media="(prefers-color-scheme: light)"><meta name="theme-color" content="${protectedPage ? '#111214' : '#121110'}" media="(prefers-color-scheme: dark)"><title>${esc(p.title)}</title><meta name="description" content="${description}"><meta property="og:site_name" content="NoAITell"><meta property="og:title" content="${esc(p.title)}"><meta property="og:description" content="${description}"><meta property="og:url" content="${canonical}"><meta property="og:type" content="website">${SOCIAL_CARD}<meta name="twitter:title" content="${esc(p.title)}"><meta name="twitter:description" content="${description}"><!-- GSC verification is injected when VITE_GSC_VERIFICATION is configured. --><link rel="canonical" href="${canonical}">${noindex}${alternates}<link rel="icon" href="/favicon.svg"><script>${CONSENT_INIT}</script>${THEME_INIT_SCRIPT}<link rel="stylesheet" href="/src/style.css">${protectedPage ? '' : '<link rel="stylesheet" href="/src/image-studio.css">'}${editorial || hasTimeline ? "<link rel=\"stylesheet\" href=\"/src/editorial.css\">" : ""}${localEditorialAssets}${p.growth ? '<link rel="stylesheet" href="/src/growth.css">' : ''}${canonical === BASE_URL + "/" ? renderHomeSchemas() : ""}</head><body${flagship ? ' class="flagship-page"' : p.growth ? ' class="growth-page"' : ''}><nav class="site-nav" aria-label="Main"><a class="brand" href="/">${protectedPage ? PAYMENT_BRAND_MARK : PROOF_BRAND_MARK} NoAITell</a>${protectedPage ? '<a href="/#tool-directory">Tools</a>' : toolNavigation(pathFor(p), growthNavigation)}${editorialLinks}<a href="/mcp/">MCP</a><a href="${localeLink(pages, p, 'pricing')}">Pricing</a><a class="nav-privacy" href="${localeLink(pages, p, 'privacy')}">Privacy</a>${THEME_TOGGLE_BTN}</nav>${switcher}<section class="page-intro${editorial ? " editorial-intro" : ""}">${p.editorial ? `<p class="guide-topic"><a href="/guides/">Guides</a> / ${esc(p.topic)}</p>` : ""}<h1${p.heroTitle ? ' class="hero-title"' : ''}>${p.heroTitle ?? esc(p.h1)}</h1><p>${esc(p.description)}</p>${flagship ? '' : p.introExample ?? ''}</section>${workbenchNavigation(pathFor(p))}${cleanerMarkup(p, flagship, dedicated)}${mcp ? mcpMarkup() : ''}${image ? imageMarkup(p.slug) : ''}${p.slug === 'remove-ai-metadata' ? '<p class="page-content"><a href="/#dropzone">Clean Office, PDF, SVG, HTML, or text files in Batch Files</a></p>' : ''}${flagship && p.introExample ? `<div class="page-content editorial-example">${p.introExample}</div>` : ''}<article class="page-content${editorial ? " editorial-content" : ""}${p.growth ? ' growth-content' : ''}${p.editorial ? " guide-layout" : ""}">${p.editorial ? editorialNavigation(p, guides) + "<div class=\"guide-column\">" : ""}${p.body}${renderFAQs(p)}${p.pricingCard ?? ''}${p.closingSection ?? ''}${p.editorial ? "</div>" : ""}</article>${p.editorial || p.growth ? articleSchema(p, canonical, BASE_URL) : ""}${renderSoftwareSchema(p)}<nav id="tool-directory" class="page-content" aria-label="Related guides"><h2>Explore NoAITell</h2><ul class="guide-links">${p.growth ? growthLinks : links}</ul></nav><footer class="site-footer page-content"><div class="footer-primary"><div class="footer-links">${editorialLinks ? utilityLinks + `<span aria-hidden="true"> · </span>` : ""}<a href="${localeLink(pages, p, 'privacy')}">Privacy</a><span aria-hidden="true"> · </span><a href="${localeLink(pages, p, 'terms')}">Terms</a><span aria-hidden="true"> · </span><a href="${localeLink(pages, p, 'refund')}">Refund policy</a>${p.growth ? '' : '<span aria-hidden="true"> · </span><a href="mailto:noaitell@knowhy.net">noaitell@knowhy.net</a>'}</div>${trustFooter ? `<nav class="footer-links" aria-label="About and policies">${trustFooter}</nav>` : ''}<span class="footer-badge">NoAITell · Runs locally in your browser · Never uploads ${image ? 'images' : 'text'}</span></div></footer><script type="module" src="/src/site.ts"></script>${p.tool && p.slug !== 'markdown-cleaner' ? '<script type="module" src="/src/main.ts"></script>' : ''}${dedicated ? '<script type="module" src="/src/instant-tools.ts"></script>' : ''}${mcp ? '<script type="module" src="/src/mcp-inspector.ts"></script>' : ''}${image ? '<script type="module" src="/src/image-studio.ts"></script>' : ''}${p.slug === "skill" ? "<script type=\"module\" src=\"/src/skill-showcase.ts\"></script>" : ""}${p.growth ? '<script type="module" src="/src/growth.ts"></script>' : ''}</body></html>`;
 }
 export function generatePages(targetRoot = root) {
   const locales = enabledLocales(loadLocales(targetRoot));
