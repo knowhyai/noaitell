@@ -387,7 +387,7 @@ describe('R2 workbench: local files', () => {
     expect(html).toContain('skip.pdf was skipped: only .txt and .md files are supported.');
     expect(html).toContain('1 invisible · 0 spaces · 0 typography');
     expect(html).toContain('0 invisible · 1 space · 0 typography');
-    expect(html).toContain('Each cleaned file uses one of your daily cleanings (3 per day, 500 words each on the Free plan). Files never leave this device.');
+    expect(html).toContain('Each cleaned file uses one of your daily cleanings (3 per day, 2,000 words each on the Free plan). Files never leave this device.');
     app.click('#batch-clean');
     const cleaned = app.html();
     expect((cleaned.match(/Cleaned · 1 change/g) || []).length).toBe(3);
@@ -412,11 +412,11 @@ describe('R2 workbench: local files', () => {
 
   it('skips files over the free word limit without spending an allowance', async () => {
     const app = await mount();
-    app.choose([file('long.txt', 'word '.repeat(501)), file('ok.txt', 'ok\u200B')]);
+    app.choose([file('long.txt', 'word '.repeat(2001)), file('ok.txt', 'ok\u200B')]);
     await until(app, 'class="file-row ready" data-file="f2"');
     app.click('#batch-clean');
     const html = app.html();
-    expect(html).toContain('Skipped · Over 500 words per cleaning on the Free plan');
+    expect(html).toContain('Skipped · Over 2,000 words per cleaning on the Free plan');
     expect(html).toContain('Cleaned · 1 change');
     expect(html).toContain('2 free uses left today');
   });

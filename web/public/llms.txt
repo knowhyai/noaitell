@@ -51,7 +51,7 @@ NoAITell (`https://noaitell.com/`) helps writers and editors spot common AI form
 - [Gemini AI Watermark Explained](https://noaitell.com/gemini-ai-watermark/): How Gemini SynthID Text differs from character artifacts.
 - [SynthID Detector & Facts](https://noaitell.com/synthid-detector/): What SynthID Text is and what character cleaners cannot do.
 - [Grok Watermark Explained](https://noaitell.com/grok-watermark/): Overview of Grok API watermarking and local text cleanup.
-- [Pricing](https://noaitell.com/pricing/): Free local plan (3 cleanings/day, 500 words/use, no login) and Pro tiers.
+- [Pricing](https://noaitell.com/pricing/): Free local plan (3 cleanings/day, 2,000 words/use, no login) and Pro tiers.
 - [Privacy Policy](https://noaitell.com/privacy/): Local processing, localStorage quota counter, and payment disclosures.
 - [Terms of Use](https://noaitell.com/terms/): Terms for local text inspection and formatting cleanup.
 - [Refund Policy](https://noaitell.com/refund/): Paid plan status and refund support contact.
@@ -67,3 +67,17 @@ NoAITell is an independent text utility. Advertising slots are disabled during r
 - [Acceptable Use](https://noaitell.com/acceptable-use/): Authorized editing, optional privacy cleanup, and disclosure requirements.
 - Email: `noaitell@knowhy.net`
 - Sitemap: `https://noaitell.com/sitemap.xml`
+
+## Integration workflows and comparisons
+
+- [Integrations](https://noaitell.com/integrations/): Choose between an offline local skill, the browser workbench, and hosted MCP.
+- [Claude Code](https://noaitell.com/integrations/claude-code/): Install the skill and configure HTTP MCP.
+- [Codex CLI](https://noaitell.com/integrations/codex/): Local skill plus read-only hosted MCP setup.
+- [Cursor](https://noaitell.com/integrations/cursor/): Project rule and MCP configuration.
+- [VS Code and Copilot](https://noaitell.com/integrations/vscode/): Workspace MCP and a local staged-diff audit.
+- [ChatGPT](https://noaitell.com/integrations/chatgpt/): Inspect copied text and supported file exports locally.
+- [Chrome extension](https://noaitell.com/integrations/chrome-extension/): Unpacked install and offline popup.
+- [MCP quickstart](https://noaitell.com/integrations/mcp/): Discover and try the 12 hosted editorial tools.
+- [Comparisons](https://noaitell.com/vs/): Compare file formats and where files are processed.
+- [NoAITell vs Watermarks Remover](https://noaitell.com/vs/noaitell-vs-watermarks-remover/): Browser-local, hosted and self-hosted options.
+- [NoAITell vs ExifTool](https://noaitell.com/vs/noaitell-vs-exiftool/): Browser editing versus scriptable metadata inspection.

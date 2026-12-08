@@ -2,6 +2,21 @@
 // `downloadText` touch the browser, and neither ever opens a network connection.
 import { WORD_LIMIT, countWords } from './quota';
 import type { XRayCounts } from './xray';
+const officeMime = 'application/vnd.openxmlformats-officedocument.';
+export const fileMime: Record<string, string> = {
+  '.docx': officeMime + 'wordprocessingml.document',
+  '.xlsx': officeMime + 'spreadsheetml.sheet',
+  '.pptx': officeMime + 'presentationml.presentation',
+  '.pdf': 'application/pdf',
+  '.svg': 'image/svg+xml',
+  '.html': 'text/html',
+  '.md': 'text/markdown',
+  '.txt': 'text/plain',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+};
 
 export const FILE_LIMITS = { maxBytes: 2 * 1024 * 1024, maxFiles: 20 } as const;
 export const ACCEPTED_EXTENSIONS = ['.txt', '.md'];
@@ -11,13 +26,13 @@ export interface FileLike { name: string; size: number; }
 export type RejectionReason = 'unsupported' | 'too-large' | 'empty' | 'too-many' | 'not-text';
 export interface Rejection { file: FileLike; reason: RejectionReason; }
 
-const extension = (name: string): string => { const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot).toLowerCase() : ''; };
+export const extension = (name: string): string => { const dot = name.lastIndexOf('.'); return dot > 0 ? name.slice(dot).toLowerCase() : ''; };
 
-export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS, allowDocx = false): { accepted: FileLike[]; rejected: Rejection[] } {
+export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS, allFormats = false): { accepted: FileLike[]; rejected: Rejection[] } {
   const accepted: FileLike[] = [], rejected: Rejection[] = [];
   for (const file of files) {
     const reason: RejectionReason | null =
-      !(ACCEPTED_EXTENSIONS.includes(extension(file.name)) || (allowDocx && extension(file.name) === '.docx')) ? 'unsupported'
+      !(ACCEPTED_EXTENSIONS.includes(extension(file.name)) || (allFormats && Object.hasOwn(fileMime, extension(file.name)))) ? 'unsupported'
       : file.size > limits.maxBytes ? 'too-large'
       : file.size === 0 ? 'empty'
       : accepted.length >= limits.maxFiles ? 'too-many'
@@ -27,9 +42,9 @@ export function validateFiles(files: readonly FileLike[], limits = FILE_LIMITS, 
   return { accepted, rejected };
 }
 
-export function rejectionNote(reason: RejectionReason, name: string, limits = FILE_LIMITS, allowDocx = false): string {
+export function rejectionNote(reason: RejectionReason, name: string, limits = FILE_LIMITS, allFormats = false): string {
   switch (reason) {
-    case 'unsupported': return `${name} was skipped: only ${allowDocx ? '.docx, .md and .txt' : '.txt and .md'} files are supported.`;
+    case 'unsupported': return `${name} was skipped: only ${allFormats ? Object.keys(fileMime).join(', ') : '.txt and .md'} files are supported.`;
     case 'too-large': return `${name} was skipped: files must be ${limits.maxBytes / 1024 / 1024} MB or smaller.`;
     case 'too-many': return `${name} was skipped: at most ${limits.maxFiles} files at a time.`;
     case 'empty': return `${name} was skipped: the file is empty.`;
@@ -60,11 +75,11 @@ export const readFailure = (error: unknown): string =>
   error instanceof FileTextError ? (error.reason === 'empty' ? 'Empty file' : 'Not a text file') : 'Could not be read';
 
 /** draft.md → draft-cleaned.md, README → README-cleaned.txt. Path separators and control characters never reach the download name. */
-export function cleanedName(name: string, allowDocx = false): string {
+export function cleanedName(name: string, allFormats = false): string {
   const base = name.split(/[\\/]/).pop() || '';
   const dot = base.lastIndexOf('.');
   const ext = dot < 0 ? '' : base.slice(dot).toLowerCase();
-  const kept = ACCEPTED_EXTENSIONS.includes(ext) || (allowDocx && ext === '.docx') ? ext : '.txt';
+  const kept = ACCEPTED_EXTENSIONS.includes(ext) || (allFormats && Object.hasOwn(fileMime, ext)) ? ext : '.txt';
   const stem = (dot > 0 ? base.slice(0, dot) : dot === 0 ? '' : base).replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+/, '');
   const clipped = [...stem].slice(0, 80).join('').replace(/[. ]+$/, '');
   return `${clipped || 'file'}-cleaned${kept}`;
@@ -83,7 +98,7 @@ export function formatSize(bytes: number): string {
 
 /** Why the Free plan cannot clean a text, or null when it can. */
 export function freeSkipReason(text: string): string | null {
-  return countWords(text) > WORD_LIMIT ? `Over ${WORD_LIMIT} words per cleaning on the Free plan` : null;
+  return countWords(text) > WORD_LIMIT ? `Over ${WORD_LIMIT.toLocaleString('en-US')} words per cleaning on the Free plan` : null;
 }
 
 export interface ExportEntry { name: string; text: string; }
@@ -99,7 +114,7 @@ export function mergeCleaned(entries: readonly ExportEntry[]): string {
   return `NoAITell cleaned export\n${entries.length} ${entries.length === 1 ? 'file' : 'files'} · processed locally in your browser, never uploaded\n\n${body}`;
 }
 
-export interface BatchSummary { name: string; status: 'reading' | 'ready' | 'cleaned' | 'skipped' | 'error'; note: string; counts?: XRayCounts; }
+export interface BatchSummary { name: string; status: 'reading' | 'ready' | 'cleaned' | 'skipped' | 'error'; note: string; counts?: XRayCounts; inspection?: { findings: { label: string; detail: string }[]; warnings: string[] }; }
 
 const foundLine = (counts: XRayCounts) => `Found: ${counts.invisible} invisible ${counts.invisible === 1 ? 'character' : 'characters'}, ${counts.space} unusual ${counts.space === 1 ? 'space' : 'spaces'}, ${counts.typography} typography`;
 
@@ -108,6 +123,10 @@ export function batchReport(items: readonly BatchSummary[]): string {
   const cleaned = items.filter(item => item.status === 'cleaned').length;
   const sections = items.map(item => {
     const lines = [item.name];
+    if (item.inspection) {
+      for (const finding of item.inspection.findings) lines.push(`  ${finding.label}: ${finding.detail}`);
+      for (const warning of item.inspection.warnings) lines.push(`  ${warning}`);
+    }
     if (item.counts) lines.push(`  ${foundLine(item.counts)}`);
     lines.push(`  ${item.status === 'cleaned' ? `Cleaned: ${item.note}` : item.status === 'ready' ? 'Ready: not cleaned yet' : item.status === 'reading' ? 'Still reading' : `${item.status === 'skipped' ? 'Skipped' : 'Failed'}: ${item.note}`}`);
     return lines.join('\n');

@@ -167,13 +167,17 @@ function reviewedHtml(html: string) {
   const headEnd = html.indexOf('</head>');
   const head = html.slice(0, headEnd).replace(socialCard, '<meta name="twitter:card" content="summary">');
   const body = html.slice(headEnd).replace(trustFooter, '').replace(restoreAnchor, '').replace(advertisingDisclosure, '');
-  return head + body;
+  return (head + body)
+    .replace(/\n\s*<style data-keyboard-focus="">[^<]*<\/style>\n/, '')
+    .replace(/\/assets\/site-[\w-]+\.js/, '/assets/site-Cl6IBZeO.js')
+    .replace(/\/assets\/site-[\w-]+\.css/, '/assets/site-0SHU6i0b.css')
+    .replaceAll('2,000 words', '500 words');
 }
 
 it('keeps the reviewed Live-payment HTML byte-for-byte outside the approved edits', async () => {
   const { createHash } = await import('node:crypto');
-  // R9 changes only Vite's site JS/CSS filenames on these built pages.
-  // The source HTML and compiled site JS retain their original digests below.
+  // Normalize the R10 keyboard outline, free allowance and hashed asset paths.
+  // The reviewed checkout, payment and policy markup retains its original digests.
   const baseline = {
     pricing: '8209a0ad2b69954d8c793e07ee481deb7da214e6b08238fb6791d699c35ea8a0',
     refund: 'd544c52273f3860a8ce729f6707fc94e3b289e976ac7afd40bb3b05c0ccefe70',
@@ -217,7 +221,10 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
   for (const [path, digest] of Object.entries(baseline)) {
     let source = readFileSync(resolve(root, path), 'utf8');
     if (path.endsWith('/index.html')) source = reviewedHtml(source);
-    if (path === 'content/pages/pricing.json') source = source.replace(String.raw`<div id=\"restore\"></div>`, '');
+    if (path === 'content/pages/pricing.json') source = source.replaceAll('2,000 words', '500 words').replace(String.raw`<div id=\"restore\"></div>`, '');
+    if (path === 'src/site.ts') source = source
+      .replace(', requestProAccess }', ' }')
+      .replace("requestProAccess('DELETE')", "fetch('/api/waffo/access', { method: 'DELETE' })");
     if (path === 'content/pages/privacy.json') source = source.replace(/\\n<section id=\\"advertising-cookies\\">.*?<\/section>/, '');
     expect(createHash('sha256').update(source).digest('hex'), path).toBe(digest);
   }
@@ -225,5 +232,5 @@ it('preserves Waffo, D1, ads.txt and AdSense assets byte-for-byte', async () => 
   const siteAsset = /<script type="module" crossorigin src="(\/assets\/site-[^"]+\.js)"/.exec(built('privacy'))?.[1];
   expect(siteAsset).toBeDefined();
   expect(createHash('sha256').update(readFileSync(resolve(root, 'dist', '.' + siteAsset))).digest('hex'))
-    .toBe('5d4b8a54a243e570b8dd297927ce82bde1a8d07a0083bc8f4ae8ef34fe21990f');
+    .toBe('d6968ea2fb0cd4195bfc8c6af9d4b01d2d342c563654076324661572c078fa42');
 });

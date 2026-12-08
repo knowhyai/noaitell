@@ -12,6 +12,9 @@ export type EditorialOptions = { mode?: EditorialMode; zhVariant?: ZhVariant };
 const han = /\p{Script=Han}/u;
 const hanCount = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
 const pairedQuotes = /“[^”\r\n]+”|‘[^’\r\n]+’|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
+// Layer A may convert curly delimiters to ASCII. Recognize both forms so
+// subsequent passes still protect a quotation that contains an apostrophe.
+const layerAQuotes = /“[^”\r\n]+”|‘[^\r\n]+?\u2019(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'[^\r\n]+?'(?![\p{L}\p{N}])|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
 const tableRow = /^[ \t]*\|[^\r\n]*\|[ \t]*$|^[ \t]*[^\r\n|]+\|[^\r\n]*(?=\r?\n[ \t]*:?-{3,}[^\r\n]*\|)/gm;
 const evidence = /\d|\b(?:for example|for instance|measured|benchmark|logs? show)\b|例如|譬如|实测|實測|日志显示|日誌顯示/u;
 const abstractZh = /显著提升|顯著提升|大幅优化|大幅優化|全面改善|有效赋能|有效賦能|持续增强|持續增強/u;
@@ -80,16 +83,18 @@ const preservationZh: Record<keyof typeof preservation, string> = {
   contrast: '保留可能用于辨析或纠正事实的单处对比。', diction: '保留可能具有字面、技术或比喻含义的词语。',
 };
 
-export function protectedEditorialProse(text: string) {
+export function protectedEditorialProse(text: string, { keepQuoteDelimiters = true } = {}) {
   const notes = new Set<keyof typeof preservation>();
   const excluded = segment(text).filter(part => part.excluded);
   let cursor = 0;
-  const quotes = [...text.matchAll(pairedQuotes)].filter(({ index }) => {
+  const quotes = [...text.matchAll(keepQuoteDelimiters ? pairedQuotes : layerAQuotes)].filter(({ index }) => {
     while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
     return !excluded[cursor] || index < excluded[cursor].start;
   });
-  const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.concat([...text.matchAll(tableRow)])
-    .map(hit => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
+  const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.map(hit => {
+    const trim = !keepQuoteDelimiters && /^[“‘]/u.test(hit[0]) ? 1 : 0;
+    return { start: hit.index + trim, end: hit.index + hit[0].length - trim };
+  }), ...[...text.matchAll(tableRow)].map(hit => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
   if (quotes.length) notes.add('quotes');
   if (protectedRanges.length) notes.add('protected');
   const prose: Part[] = [];

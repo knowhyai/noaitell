@@ -30,7 +30,7 @@ it('ships social cards, contact details, real static tool content and matching F
   for (const key of ['twitter:card','twitter:title','twitter:description']) expect(html).toContain(`name="${key}"`);
   expect(html).toContain(`property="og:url" content="https://noaitell.com${pathFor(p)}"`);
   const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1] ?? '';
-  expect(footer).toContain('mailto:noaitell@knowhy.net');
+  expect(footer).toContain(p.growth ? 'href="/contact/"' : 'mailto:noaitell@knowhy.net');
   expect(footer).toContain('NoAITell · Runs locally');
   for (const slug of ['about', 'contact', 'acceptable-use']) expect(footer).toContain(`href="/${slug}/"`);
   expect(footer).not.toMatch(/https:\/\/[^\"]*knowhy\.net/);
@@ -51,7 +51,7 @@ it('ships social cards, contact details, real static tool content and matching F
     if(f.answerHtml) expect(f.answerHtml.replace(/<[^>]+>/g,'')).toBe(f.answer);}
   }
  }
- expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(35);
+ expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(46);
 });
 it('offers Free access, all Live plans and a purchase verification form', () => {
  const html=readFileSync(resolve(root,'dist/pricing/index.html'),'utf8');
@@ -84,10 +84,29 @@ it('keeps home hierarchy, linked watermark details and Live pricing aligned', ()
  expect(readFileSync(resolve(root,'dist/404.html'),'utf8')).toContain('noindex');
 });
 
-it('allows only the Pro access endpoint in the local workbench network policy', () => {
+it('blocks workbench connections and confines entitlement requests to the access frame', () => {
  const html = readFileSync(resolve(root, 'dist/index.html'), 'utf8');
- const sources = html.match(/connect-src ([^;]+);/)?.[1].split(' ');
+ expect(html).toContain("connect-src &#39;none&#39;");
+ const frame = readFileSync(resolve(root, 'dist/local-access.html'), 'utf8');
+ const sources = frame.match(/connect-src ([^;]+);/)?.[1].split(' ');
  expect(sources).toContain('https://noaitell.com/api/waffo/access');
  expect(sources?.every(source => source.endsWith('/api/waffo/access'))).toBe(true);
  expect(html).toMatch(/<script type="module" blocking="render" crossorigin src="\/assets\/main-/);
+});
+
+
+it('links both growth directories in Tools and the footer without cross-site promotion', () => {
+ const home = readFileSync(resolve(root, 'dist/index.html'), 'utf8');
+ for (const selector of [/<details class="tools-nav">.*?<\/details>/s, /<footer.*?<\/footer>/s]) {
+   const region = home.match(selector)?.[0];
+   expect(region).toContain('href="/integrations/"');
+   expect(region).toContain('href="/vs/"');
+ }
+ for (const p of pages.filter(page => page.growth)) {
+   const html = readFileSync(resolve(root, 'dist', p.slug, 'index.html'), 'utf8');
+   expect(html).not.toMatch(/(?:knowhy\.net|uidesignmd\.com|pixelartvfx\.com)/i);
+   expect(html).toContain('"@type":"Article"');
+   expect(html).toContain('"@type":"FAQPage"');
+   expect(html).toContain('"@type":"SoftwareApplication"');
+ }
 });

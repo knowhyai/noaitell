@@ -8,10 +8,12 @@ const tools = [
   ['/skill/', 'Local Agent Skill'],
 ];
 
-export function toolNavigation(path) {
+export function toolNavigation(path, growthNavigation = false) {
   return `<details class="tools-nav"><summary>Tools</summary><ul>${tools.map(([url, title]) =>
     `<li><a href="${url}"${url === path ? ' aria-current="page"' : ''}>${title}</a></li>`).join('')}
-    <li><a href="/guides/">Editorial Guides</a></li>
+    <li><a href="/guides/">Editorial Guides</a></li>${growthNavigation ? `
+    <li><a href="/integrations/">Integrations</a></li>
+    <li><a href="/vs/">Comparisons</a></li>` : ''}
     <li class="tools-nav-mobile"><a href="/pricing/">Pricing</a></li>
     <li class="tools-nav-mobile"><a href="/privacy/">Privacy</a></li></ul></details>`;
 }

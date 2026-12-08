@@ -8,6 +8,7 @@ import { extractVoiceFingerprint, MAX_VOICE_SAMPLE_LENGTH, type VoiceFingerprint
 import { isRegister, registers, registerPresets, type Register } from './lib/editorial-rules';
 import { auditWriting, replacementEdit, rewriteAiTells } from './lib/rewrite-engine';
 import { mergeStyleRules, validateStyleRules, STYLE_GUIDE_KEY, type StyleRule } from './lib/style-guide';
+import { inspectLocalFile, inspectOfficeProperties, type FileInspection } from './lib/file-hygiene';
 import { cleanDocx, readDocx, zipCleanedFiles } from './lib/docx-cleaner';
 import { bindStyleGuide, savedStyleRules, styleGuideMarkup } from './style-guide-panel';
 import { plainTextFromHtml } from './lib/rich-paste';
@@ -18,12 +19,12 @@ import { esc } from './escape';
 import { englishFinding } from './finding-copy';
 import { examples } from './examples';
 import { explain, layoutXray, truncationNotice, xrayCounts, xrayHtml, type XRayGroup } from './xray';
-import { ACCEPT_ATTRIBUTE, FILE_LIMITS, FileTextError, batchReport, cleanedName, downloadBlob, downloadText, formatSize, freeSkipReason, mergeCleaned, mergeName, readFailure, readFileText, rejectionNote, resultName, validateFiles, type BatchSummary, type FileLike } from './files';
+import { ACCEPT_ATTRIBUTE, ACCEPTED_EXTENSIONS, FILE_LIMITS, FileTextError, batchReport, cleanedName, downloadBlob, downloadText, extension, fileMime, formatSize, freeSkipReason, mergeCleaned, mergeName, readFailure, readFileText, rejectionNote, resultName, validateFiles, type BatchSummary, type FileLike } from './files';
 const categoryNames={format:'Copy and formatting',pattern:'Writing patterns',typography:'Typography and characters',link:'Link privacy'} as const;
 type Tab='edit'|'xray'|'diff';
 type Cat=keyof typeof categoryNames;
 type XRayPill=XRayGroup|'total';
-interface BatchItem { id:string; name:string; size:number; source?:Blob; text:string; status:BatchSummary['status']; note:string; counts?:ReturnType<typeof xrayCounts>; cleaned?:CleanDetail; docx?: Uint8Array<ArrayBuffer>; processed?: { beforeScore: number; afterScore: number; removedInvisibleCount: number; replacementCount: number; text?: string; bytes?: Uint8Array<ArrayBufferLike> } }
+interface BatchItem { id:string; name:string; size:number; source?:Blob; text:string; status:BatchSummary['status']; note:string; counts?:ReturnType<typeof xrayCounts>; cleaned?:CleanDetail; package?: ReturnType<typeof readDocx>; inspection?: FileInspection; processed?: { text?: string; bytes?: Uint8Array<ArrayBufferLike> } }
 const cats=Object.keys(categoryNames) as Cat[];
 const sixOptions=[['invisible','Remove invisible characters'],['markdown','Clean Markdown residue'],['typography','Normalize English punctuation'],['tracking','Remove tracking parameters'],['whitespace','Normalize whitespace'],['homoglyph','Normalize mixed-script lookalikes']] as Array<[keyof CleanOptions,string]>;
 const legendItems=[['format','Copy and formatting'],['typography','Typography and characters'],['pattern','Writing patterns'],['link','Link privacy']] as Array<[Cat,string]>;
@@ -86,15 +87,19 @@ function examplesRow() {
     ? `<details class="sample-menu"><summary>Samples</summary><div>${buttons}</div></details>`
     : `<div class="examples" role="group" aria-label="Try an example"><span class="examples-label">Try an example:</span>${buttons}</div>`;
 }
-const docxType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const flagshipAccept = ACCEPT_ATTRIBUTE + ',.docx,' + docxType;
-function fileZone(){ const extensions = flagship ? '.docx / .md / .txt' : '.txt or .md'; return `<section class="file-zone" aria-label="Local text files">${flagship ? `<h2>Batch Files <small>(${extensions})</small></h2>` : ''}<div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Load ${extensions} files from this device. Files are read in your browser and never uploaded."><input id="file-input" type="file" aria-label="Select local draft files" accept="${flagship ? flagshipAccept : ACCEPT_ATTRIBUTE}" multiple hidden><svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="dz-text"><strong>Drop ${extensions} files here</strong> or <span class="dz-browse">browse this device</span><small>Files are read in your browser only and never uploaded. Up to ${FILE_LIMITS.maxFiles} files, ${FILE_LIMITS.maxBytes / 1024 / 1024} MB each.</small></span></div>${sourceName?`<p class="file-chip" role="status">Loaded <strong>${esc(sourceName)}</strong> · ${formatSize(sourceSize)} · read locally, never uploaded. Use Clear to remove it.</p>`:''}${notice?`<p class="file-note" role="status">${esc(notice)}</p>`:''}${batch.length?fileList():''}</section>`; }
+const flagshipAccept = Object.keys(fileMime).join(',');
+const wordLimitLabel = WORD_LIMIT.toLocaleString('en-US');
+function fileZone(){ const extensions = flagship ? 'Office, PDF, text, or image' : '.txt or .md'; return `<section class="file-zone" aria-label="Local files">${flagship ? `<h2>Batch Files</h2>` : ''}<div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Load ${extensions} files from this device. Files are read in your browser and never uploaded."><input id="file-input" type="file" aria-label="Select local draft files" accept="${flagship ? flagshipAccept : ACCEPT_ATTRIBUTE}" multiple hidden><svg class="dz-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="dz-text"><strong>Drop ${extensions} files here</strong> or <span class="dz-browse">browse this device</span><small>${flagship ? 'DOCX, XLSX, PPTX, PDF, SVG, HTML, MD, TXT, PNG, JPG, WebP. ' : ''}Files are read in your browser only and never uploaded. Up to ${FILE_LIMITS.maxFiles} files, ${FILE_LIMITS.maxBytes / 1024 / 1024} MB each.</small></span></div>${sourceName?`<p class="file-chip" role="status">Loaded <strong>${esc(sourceName)}</strong> · ${formatSize(sourceSize)} · read locally, never uploaded. Use Clear to remove it.</p>`:''}${notice?`<p class="file-note" role="status">${esc(notice)}</p>`:''}${batch.length?fileList():''}</section>`; }
 function fileRow(item:BatchItem){ const counts=item.counts?`${item.counts.invisible} invisible · ${item.counts.space} ${item.counts.space===1?'space':'spaces'} · ${item.counts.typography} typography`:'';
- const status=item.status==='reading'?'Reading…':item.status==='ready'?`${countWords(item.text)} ${countWords(item.text)===1?'word':'words'} · ${esc(item.note || 'ready')}`:item.status==='cleaned'?`Cleaned · ${esc(item.note)}`:item.status==='skipped'?`Skipped · ${esc(item.note)}`:`Failed · ${esc(item.note)}`;
- return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><span class="file-counts">${counts}</span><span class="file-status">${status}</span><span class="file-actions">${item.text&&!item.docx?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned||item.processed?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
+ const words = item.status === 'ready' && item.text ? countWords(item.text) : 0;
+ const wordCount = words ? `${words} ${words===1?'word':'words'} · ` : '';
+ const inspection = item.inspection && (item.inspection.findings.length || item.inspection.warnings.length)
+  ? `<details class="file-inspection"><summary>${item.inspection.findings.length} findings${item.inspection.warnings.length ? ' · limits apply' : ''}</summary><ul>${item.inspection.findings.map(finding => `<li><strong>${esc(finding.label)}</strong> ${esc(finding.detail)}</li>`).join('')}${item.inspection.warnings.map(warning => `<li>${esc(warning)}</li>`).join('')}</ul></details>` : '';
+ const status=item.status==='reading'?'Reading…':item.status==='ready'?`${wordCount}${esc(item.note || 'ready')}`:item.status==='cleaned'?`Cleaned · ${esc(item.note)}`:item.status==='skipped'?`Skipped · ${esc(item.note)}`:`Failed · ${esc(item.note)}`;
+ return `<li class="file-row ${item.status}" data-file="${item.id}"><span class="file-name" title="${esc(item.name)}">${esc(item.name)}</span><span class="file-size">${formatSize(item.size)}</span><div class="file-counts">${counts}${inspection}</div><span class="file-status">${status}</span><span class="file-actions">${item.text&&!item.package&&ACCEPTED_EXTENSIONS.includes(extension(item.name))?`<button type="button" data-file-open="${item.id}">Open</button>`:''}${item.status==='ready'?`<button type="button" data-file-clean="${item.id}">Clean</button>`:''}${item.cleaned||item.processed?`<button type="button" data-file-download="${item.id}">Download</button>`:''}${item.status!=='reading'?`<button type="button" data-file-remove="${item.id}">Remove</button>`:''}</span></li>`; }
 function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, done=batch.filter(i=>i.cleaned || i.processed).length;
  const mergeable=batch.some(i=>i.cleaned || i.processed?.text !== undefined);
- return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">${hasPro() ? 'Pro includes unlimited batch cleanings.' : `Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${WORD_LIMIT} words each on the Free plan).`} Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
+ return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">${hasPro() ? 'Pro includes unlimited batch cleanings.' : `Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${wordLimitLabel} words each on the Free plan).`} Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
 function flagshipToolbar(has: boolean) {
   return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>Clean &amp; Rewrite Clichés</button>
     <button id="clean-artifacts" ${has?'':'disabled'}>Clean All Artifacts</button>
@@ -136,7 +141,7 @@ function render(){
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
  const registerControl = flagship ? `<div class="editorial-register"><label for="editorial-register">Register</label>
    <select id="editorial-register">${registers.map(value => `<option value="${value}" ${value === register ? 'selected' : ''}>${esc(registerPresets[value].label)}</option>`).join('')}</select></div>` : '';
- app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><div class="workbench-access"><p class="quota-note" role="status">${quotaMessage || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${WORD_LIMIT} words per use · No login`}</p>${proStatusMarkup}</div>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}${registerControl}</div>${flagship ? '' : `<p class="page-note">${pageNote}</p>`}
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><div class="workbench-access"><p class="quota-note" role="status">${(quotaMessage && !/^\d+ free uses left today\.$/.test(quotaMessage) ? quotaMessage : '') || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${wordLimitLabel} words per use · No login`}</p>${proStatusMarkup}</div>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}${registerControl}</div>${flagship ? '' : `<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
 <div class="workspace"><section class="panes"><nav class="tabs" aria-label="Workbench view">${tabBtn('edit',flagship?'Edit':'Input / Edit',true)}${tabBtn('xray',flagship?'X-Ray Highlight':'X-Ray',true,flagship?tellAudit?.matches.length:nXray)}${tabBtn('diff',flagship?'Side-by-Side Diff':'Cleanup Diff',flagship?has:!!result)}</nav>
 <div class="edit-hint">${flagship ? `${clearButton}<button type="button" id="browse-draft">Open file</button>${examplesRow()}<span class="char-count">${analysis.visibleChars} characters</span>` : `${examplesRow()}<div class="edit-tools">${clearButton}<span class="char-count">Characters ${analysis.visibleChars}</span></div>`}</div>
@@ -238,18 +243,34 @@ async function acceptFiles(files:FileLike[]){
  notice=notes.join(' '); batchRunning=true; render();
  for(const item of batch.filter(i=>i.status==='reading')){
   try {
-    if (flagship && /\.docx$/i.test(item.name)) {
-      item.docx = new Uint8Array(await item.source!.arrayBuffer());
-      item.text = readDocx(item.docx).text;
+    const ext = extension(item.name);
+    if (flagship && ext === '.docx') {
+      item.package = readDocx(new Uint8Array(await item.source!.arrayBuffer()));
+      item.text = item.package.text;
+      const properties = inspectOfficeProperties(item.package.files);
+      const blocked = Object.keys(item.package.files).some(name => name.startsWith('_xmlsignatures/'));
+      item.inspection = { text: item.text, findings: properties.findings, blocked,
+        warnings: blocked ? ['This Word document is digitally signed. Editing it would invalidate the signature.'] : [],
+        clean: () => { throw new Error('Use the Word cleaning pipeline.'); } };
+    } else if (flagship && !ACCEPTED_EXTENSIONS.includes(ext)) {
+      item.inspection = inspectLocalFile(new Uint8Array(await item.source!.arrayBuffer()), ext);
+      item.text = item.inspection.text;
     } else {
       item.text = (await readFileText(item.source!)).text;
+      if (flagship) item.inspection = inspectLocalFile(new TextEncoder().encode(item.text), ext);
     }
-    if (flagship && !item.text.trim()) throw new FileTextError('empty');
-    if (!flagship) item.counts = xrayCounts(analyze(item.text).findings);
-    item.status = 'ready';
+    if (item.inspection?.blocked) {
+      item.status = 'skipped';
+      item.note = item.inspection.warnings.join(' ');
+    } else {
+      if (flagship && ACCEPTED_EXTENSIONS.includes(ext) && !item.text.trim()) throw new FileTextError('empty');
+      if (item.inspection) item.note = item.inspection.findings.length ? 'Ready to clean' : 'No supported metadata or invisible characters found';
+      if (!flagship) item.counts = xrayCounts(analyze(item.text).findings);
+      item.status = 'ready';
+    }
   } catch (error) {
     item.status = 'error';
-    item.note = item.docx && !(error instanceof FileTextError) ? 'Invalid or unsupported Word document.' : readFailure(error);
+    item.note = flagship && error instanceof Error && !(error instanceof FileTextError) ? error.message : readFailure(error);
   } finally {
     item.source = undefined;
   }
@@ -266,16 +287,21 @@ function cleanFile(item:BatchItem): 'cleaned'|'skipped'|'exhausted'{ const skip=
    }
    try {
      const options = { customRules: styleRules, stripMarkdown: flagshipMarkdown && !/\.md$/i.test(item.name) };
-     const audited = item.docx ? cleanDocx(readDocx(item.docx), options) : rewriteAiTells(item.text, options);
-     const quota = consumeUse(item.text, deviceStore());
+     const textFile = ACCEPTED_EXTENSIONS.includes(extension(item.name));
+     const word = item.package && { ...item.package, files: { ...item.package.files } };
+     if (word) inspectOfficeProperties(word.files).strip(word.files);
+     const cleaned = word ? cleanDocx(word, options) : textFile
+       ? rewriteAiTells(new TextDecoder().decode(item.inspection!.clean()), options) : null;
+     const bytes = cleaned && 'bytes' in cleaned ? cleaned.bytes : textFile ? undefined : item.inspection!.clean();
+     const text = cleaned && 'cleanedText' in cleaned ? cleaned.cleanedText : undefined;
+     const quota = consumeUse(item.text, deviceStore(), undefined, true);
      quotaMessage = quota.message;
      if (!quota.ok) { item.note = quota.message; return 'exhausted'; }
-     item.processed = 'bytes' in audited ? audited : {
-       ...audited, text: audited.cleanedText, replacementCount: audited.replacements.length,
-     };
-     const { beforeScore, afterScore, removedInvisibleCount, replacementCount } = item.processed;
+     item.processed = { bytes, text };
      item.status = 'cleaned';
-     item.note = `AI Tell Score ${beforeScore} → ${afterScore} · ${removedInvisibleCount} invisible cleaned · ${replacementCount} phrases rewritten`;
+     item.note = cleaned
+       ? `AI Tell Score ${cleaned.beforeScore} → ${cleaned.afterScore} · ${cleaned.removedInvisibleCount} invisible cleaned · ${'replacementCount' in cleaned ? cleaned.replacementCount : cleaned.replacements.length} phrases rewritten`
+       : item.inspection!.findings.length ? 'Supported findings cleaned' : 'No supported changes needed';
      return 'cleaned';
    } catch {
      item.status = 'error';
@@ -310,7 +336,7 @@ function onClickDelegated(e:Event){ const el=(e.target as HTMLElement).closest<H
  else if(el.classList.contains('xray-badge'))focusFinding(el.dataset.finding!);
  else if(el.dataset.fileOpen){const item=itemOf(el.dataset.fileOpen); if(item){sourceSize=item.size; loadText(item.text,item.name);}}
  else if(el.dataset.fileClean){const item=itemOf(el.dataset.fileClean); if(item)withCurrentPro(()=>{ if(item.status==='ready' && batch.includes(item)){cleanFile(item);render();} });}
- else if(el.dataset.fileDownload){const item=itemOf(el.dataset.fileDownload); if(item?.processed?.bytes) downloadBlob(cleanedName(item.name,true), new Blob([new Uint8Array(item.processed.bytes)],{type:docxType}));
+ else if(el.dataset.fileDownload){const item=itemOf(el.dataset.fileDownload); if(item?.processed?.bytes) downloadBlob(cleanedName(item.name,true), new Blob([new Uint8Array(item.processed.bytes)],{type:fileMime[extension(item.name)]}));
  else if(item?.processed?.text !== undefined)downloadText(cleanedName(item.name),item.processed.text);
  else if(item?.cleaned)downloadText(resultName(item.name,!opts.plainText),item.cleaned.text);}
  else if(el.dataset.fileRemove){batch=batch.filter(item=>item.id!==el.dataset.fileRemove); render();}

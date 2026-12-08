@@ -11,26 +11,36 @@ import { inspectImageMetadata, stripImageMetadata, type StripMode } from '../../
 import { editorialModes, protectedEditorialProse, zhVariants, type EditorialMode, type ZhVariant } from '../../web/src/lib/editorial-audit';
 import type { Locale } from '../../web/src/lib/ai-tell-engine';
 import { extractVoiceCard, MAX_SAMPLE_LENGTH, MAX_VOICE_SAMPLES } from '../../web/src/lib/voice-card';
+import { antiFakeVoice, layerA } from './layer-a';
+import { gaugeNote, measureStylometry, stylometryDelta } from './stylometry';
 import { MAX_VOICE_SAMPLE_LENGTH } from '../../web/src/lib/voice-fingerprint';
 
 const commands = [
   `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join('|')}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>]`,
   'voice-card <sample1.md> [sample2.md ...] [--locale auto|en|zh] [--ban <phrase> ...]',
+  'layer-a <draft.md|draft.txt|draft.docx> <new-output>',
+  '--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]',
+  '--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]',
   'clean <draft.md|draft.txt|draft.docx> <new-output>',
   'image-inspect <image>',
   'image-strip <ai-c2pa|gps|all> <image> <new-output>',
 ];
 
+function bytesView(buffer: Buffer): Uint8Array<ArrayBuffer> {
+  if (buffer.buffer instanceof ArrayBuffer) return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  return Uint8Array.from(buffer);
+}
+
 async function readInput(path: string, limit: number) {
   if (path === '-') {
-    const chunks: Buffer[] = [];
+    const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of process.stdin) {
       size += chunk.length;
       if (size > limit) throw new Error('Input exceeds the local size limit.');
-      chunks.push(chunk);
+      chunks.push(bytesView(chunk));
     }
-    return Buffer.concat(chunks);
+    return bytesView(Buffer.concat(chunks, size));
   }
   const fd = openSync(path, 'r');
   try {
@@ -38,7 +48,7 @@ async function readInput(path: string, limit: number) {
     if (!info.isFile() || info.size > limit) throw new Error('Expected a local file within the size limit.');
     const bytes = readFileSync(fd);
     if (bytes.length > limit) throw new Error('Input exceeds the local size limit.');
-    return bytes;
+    return bytesView(bytes);
   } finally {
     closeSync(fd);
   }
@@ -54,7 +64,12 @@ function openDocx(bytes: Uint8Array) {
 
 function printAudit(text: string, { register, prompt, mode, zhVariant }: ReturnType<typeof auditOptions>, voiceSample?: string) {
   const audit = auditWriting(text, 'auto', [], register, { mode, zhVariant });
-  if (prompt) console.log(buildEditorialPrompt(text, audit, { voiceSample, mode }));
+  if (prompt) {
+    const workflow = audit.language === 'zh'
+      ? '对已通过第一遍本地 Layer A 清理的正文执行编辑。编辑完成后，须再次用本地 layer-a 命令处理改稿，并用 --compare 复核后再交付。仅用于编辑与格式卫生。'
+      : 'Edit the source that has already passed local Layer A cleanup. After rewriting, run the local layer-a command again and verify the derivative with --compare before delivery. Use this workflow for editorial and formatting hygiene.';
+    console.log([antiFakeVoice[audit.language], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join('\n\n'));
+  }
   else {
     const cadence = cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
     console.log(JSON.stringify({ audit, cadence }));
@@ -93,6 +108,56 @@ function auditOptions(args: string[]) {
   return { register: register ?? 'general', mode: mode ?? 'safe', zhVariant: zhVariant ?? 'auto', prompt: prompt || voiceFile !== undefined, voiceFile } as const;
 }
 
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const wordSerializer = {
+  serializeToString: (node: Node) => new XMLSerializer().serializeToString(node as unknown as import('@xmldom/xmldom').Node),
+};
+const wordTimestamp = new Date(2020, 0, 1);
+const draftExtensions = ['.md', '.txt', '.docx'];
+async function readDraft(file: string, allowStdin = false) {
+  const extension = extname(file).toLowerCase();
+  if (!draftExtensions.includes(extension) && !(allowStdin && file === '-')) {
+    throw new Error('Expected Markdown, UTF-8 text, or a .docx file.');
+  }
+  const bytes = await readInput(file, 2_000_000);
+  const word = extension === '.docx' ? openDocx(bytes) : null;
+  return { extension, bytes, word, text: word ? word.text : decoder.decode(bytes) };
+}
+
+function cleanLayerA(draft: Awaited<ReturnType<typeof readDraft>>) {
+  if (!draft.word) {
+    const result = layerA(draft.text);
+    return { output: result.cleanedText, changed: result.cleanedText !== draft.text, removedInvisibleCount: result.removedInvisibleCount };
+  }
+  const result = cleanDocx(draft.word, {}, wordSerializer, wordTimestamp, layerA);
+  const changed = openDocx(result.bytes).text !== draft.text;
+  return { output: changed ? result.bytes : draft.bytes, changed, removedInvisibleCount: result.removedInvisibleCount };
+}
+
+async function stylometryCommand(command: '--stylometry' | '--compare', args: string[]) {
+  const [first, last] = args;
+  const comparing = command === '--compare';
+  if (!first || comparing && (!last || first === '-' || last === '-')) throw new Error('Expected draft input. Run with --help.');
+  const { register, mode, zhVariant, prompt } = auditOptions(args.slice(comparing ? 2 : 1));
+  if (prompt) throw new Error('Prompt and voice-sample options are only available with audit.');
+  const before = await readDraft(first, !comparing);
+  const settings = { register, mode, zhVariant };
+  const measure = (draft: typeof before) => measureStylometry(draft.text, register, { mode, zhVariant });
+  if (!comparing) {
+    console.log(JSON.stringify({ ...measure(before), settings }));
+    return;
+  }
+  const after = await readDraft(last);
+  const beforeMetrics = measure(before), afterMetrics = measure(after);
+  const beforeClean = !cleanLayerA(before).changed, afterClean = !cleanLayerA(after).changed;
+  console.log(JSON.stringify({
+    ...stylometryDelta(beforeMetrics, afterMetrics), settings, before: beforeMetrics, after: afterMetrics,
+    layerA: { beforeClean, afterClean, status: afterClean ? 'clean' : 'needs_cleanup' },
+    note: gaugeNote + ' Compare the final draft directly with the source to verify facts, quotations, and voice.',
+  }));
+  if (!afterClean) process.exitCode = 1;
+}
+
 function output(path: string, bytes: Uint8Array | string) {
   writeFileSync(path, bytes, { flag: 'wx' });
 }
@@ -123,6 +188,19 @@ async function run([command, ...args]: string[]) {
     return;
   }
   if (command === 'voice-card') return localVoiceCard(args);
+  if (command === '--stylometry' || command === '--compare') return stylometryCommand(command, args);
+  if (command === 'layer-a' && args.length === 2) {
+    const [file, destination] = args;
+    const draft = await readDraft(file);
+    if (extname(destination).toLowerCase() !== draft.extension) throw new Error('Keep the original file extension.');
+    const result = cleanLayerA(draft);
+    if (result.changed && draft.word && Object.keys(draft.word.files).some(name => name.startsWith('_xmlsignatures/'))) {
+      throw new Error('Layer A would invalidate the Word document signature.');
+    }
+    output(destination, result.output);
+    console.log(JSON.stringify({ changed: result.changed, removedInvisibleCount: result.removedInvisibleCount }));
+    return;
+  }
   if (command === 'image-strip' && args.length === 3) {
     const [mode, file, destination] = args;
     if (!['ai-c2pa', 'gps', 'all'].includes(mode)) throw new Error('Unknown image strip mode.');
@@ -138,38 +216,24 @@ async function run([command, ...args]: string[]) {
   }
   if ((command === 'audit' && args.length >= 1) || (command === 'clean' && args.length === 2)) {
     const [file] = args;
-    const destination = command === 'clean' ? args[1] : undefined;
-    const flags = auditOptions(command === 'audit' ? args.slice(1) : []);
-    const ext = extname(file).toLowerCase();
-    if (!(command === 'audit' && file === '-') && !['.md', '.txt', '.docx'].includes(ext)) {
-      throw new Error('Expected Markdown, UTF-8 text, or a .docx file.');
-    }
-    if (destination && extname(destination).toLowerCase() !== ext) throw new Error('Keep the original file extension.');
-    const bytes = await readInput(file, 2_000_000);
-    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-    const voiceSample = flags.voiceFile ? decoder.decode(await readInput(flags.voiceFile, 4 * MAX_VOICE_SAMPLE_LENGTH)) : undefined;
-    if (voiceSample && voiceSample.length > MAX_VOICE_SAMPLE_LENGTH) throw new Error('Voice sample exceeds the local text limit.');
-    const options = { rewriteClichés: false };
-    if (ext === '.docx') {
-      const document = openDocx(bytes);
-      if (command === 'audit') {
-        printAudit(document.text, flags, voiceSample);
-      } else {
-        const serializer = new XMLSerializer();
-        const adapter = {
-          serializeToString: (node: Node) => serializer.serializeToString(node as unknown as import('@xmldom/xmldom').Node),
-        };
-        const { bytes: cleaned, ...report } = cleanDocx(document, options, adapter, new Date(2020, 0, 1));
-        output(destination, cleaned);
-        console.log(JSON.stringify(report));
-      }
+    const draft = await readDraft(file, command === 'audit');
+    if (command === 'audit') {
+      const flags = auditOptions(args.slice(1));
+      if (flags.prompt && cleanLayerA(draft).changed) throw new Error('Run Layer A first. Use layer-a to prepare a local derivative for the editorial prompt.');
+      const voiceSample = flags.voiceFile ? decoder.decode(await readInput(flags.voiceFile, 4 * MAX_VOICE_SAMPLE_LENGTH)) : undefined;
+      if (voiceSample && voiceSample.length > MAX_VOICE_SAMPLE_LENGTH) throw new Error('Voice sample exceeds the local text limit.');
+      printAudit(draft.text, flags, voiceSample);
       return;
     }
-    const source = decoder.decode(bytes);
-    if (command === 'audit') {
-      printAudit(source, flags, voiceSample);
+    const destination = args[1];
+    if (extname(destination).toLowerCase() !== draft.extension) throw new Error('Keep the original file extension.');
+    if (draft.word) {
+      const options = { rewriteClichés: false };
+      const { bytes: cleaned, ...report } = cleanDocx(draft.word, options, wordSerializer, wordTimestamp);
+      output(destination, cleaned);
+      console.log(JSON.stringify(report));
     } else {
-      const { text, ...report } = clean(source, {
+      const { text, ...report } = clean(draft.text, {
         ...defaultOptions, plainText: false, markdown: false, whitespace: false, tracking: false, typography: true,
       });
       output(destination, text);
