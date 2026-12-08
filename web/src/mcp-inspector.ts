@@ -17,8 +17,10 @@ const groups = [...root.querySelectorAll<HTMLButtonElement>('[data-mcp-group]')]
 const sourceLabel = root.querySelector<HTMLLabelElement>('[for="mcp-text"]')!;
 const sampleRules = [{ find: 'tapestry', replace: 'mix' }];
 const sampleDocuments = [{ name: 'Blog draft', text: sample }, { name: 'Short note', text: 'We posted the draft on Monday.' }];
-const drafts = { text: sample, documents: JSON.stringify(sampleDocuments, null, 2) };
-let sourceKind: keyof typeof drafts = 'text';
+const sampleVoice = ['I checked twice. Then I sent the log. The trace stopped at the same gate both times.'];
+const drafts = { text: sample, documents: JSON.stringify(sampleDocuments, null, 2), samples: JSON.stringify(sampleVoice, null, 2) };
+const sourceLabels = { text: 'Source text', documents: 'Documents (JSON)', samples: 'Author excerpts (JSON array)' };
+let sourceKind: keyof typeof drafts | undefined = 'text';
 
 function selectedTool() {
   return mcpTools.find(tool => tool.definition.name === select.value)!;
@@ -34,17 +36,22 @@ const labels: Record<string, string> = {
   locale: 'Language', register: 'Register', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
   customRules: 'Custom rules (JSON, optional)', rules: 'Style rules (JSON)', caseSensitive: 'Case sensitive',
   normalizeQuotes: 'Normalize quotes', keepParagraphs: 'Keep paragraphs', tone: 'Tone', replacement: 'Replacement',
-  voiceSample: 'Writing sample (optional)',
+  voiceSample: 'Writing sample (optional)', extraBans: 'Extra banned phrases (optional JSON array)',
+  maxEdits: 'Maximum edits in Deep mode (optional)', zhVariant: 'Chinese variant', mode: 'Mode', venue: 'Venue',
 };
 
 function renderOption() {
   const { definition } = selectedTool();
-  sourceKind = Object.hasOwn(definition.inputSchema.properties, 'documents') ? 'documents' : 'text';
-  sourceLabel.textContent = sourceKind === 'documents' ? 'Documents (JSON)' : 'Source text';
-  source.value = drafts[sourceKind];
+  sourceKind = (Object.keys(drafts) as (keyof typeof drafts)[]).find(kind => Object.hasOwn(definition.inputSchema.properties, kind));
+  source.hidden = sourceLabel.hidden = !sourceKind;
+  source.style.display = sourceLabel.style.display = sourceKind ? '' : 'none';
+  if (sourceKind) {
+    sourceLabel.textContent = sourceLabels[sourceKind];
+    source.value = drafts[sourceKind];
+  }
   optionSlot.replaceChildren();
   for (const [name, schema] of Object.entries(definition.inputSchema.properties)) {
-    if (name === 'text' || name === 'documents') continue;
+    if (name === sourceKind) continue;
     const label = document.createElement('label');
     label.textContent = labels[name] ?? name;
     let control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -57,7 +64,13 @@ function renderOption() {
     } else if (schema.type === 'string' && schema.enum) {
       const field = document.createElement('select');
       schema.enum.forEach(value => field.add(new Option(value.replaceAll('-', ' '), value)));
-      field.value = schema.default ?? '';
+      field.value = schema.default ?? schema.enum[0];
+      control = field;
+    } else if (schema.type === 'integer') {
+      const field = document.createElement('input');
+      field.type = 'number';
+      field.min = String(schema.minimum);
+      field.max = String(schema.maximum);
       control = field;
     } else {
       const field = document.createElement('textarea');
@@ -66,7 +79,7 @@ function renderOption() {
       if (schema.type === 'string') {
         if (schema.maxLength) field.maxLength = schema.maxLength;
       } else {
-        field.placeholder = JSON.stringify(sampleRules);
+        field.placeholder = JSON.stringify(name === 'extraBans' ? ['stock phrase'] : sampleRules);
         if (name === 'rules') field.value = JSON.stringify(sampleRules);
       }
       control = field;
@@ -87,6 +100,8 @@ function renderOption() {
 function argumentsForSample() {
   switch (selectedTool().definition.name) {
     case 'batch_audit_documents': return { documents: sampleDocuments };
+    case 'extract_voice_card': return { samples: sampleVoice };
+    case 'get_venue_editing_guide': return { venue: 'pr-review' };
     case 'check_style_guide': return { text: sample, rules: sampleRules };
     default: return { text: sample };
   }
@@ -94,12 +109,14 @@ function argumentsForSample() {
 
 function localArguments() {
   const { properties } = selectedTool().definition.inputSchema;
-  const args: Record<string, unknown> = sourceKind === 'documents' ?
-    { documents: parseJson(source.value, 'Documents') } : { text: source.value };
+  const args: Record<string, unknown> = sourceKind
+    ? { [sourceKind]: sourceKind === 'text' ? source.value : parseJson(source.value, sourceLabels[sourceKind]) } : {};
   for (const control of optionSlot.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[data-argument]')) {
     const name = control.dataset.argument!;
     if (control instanceof HTMLTextAreaElement) {
       if (control.value.trim()) args[name] = properties[name].type === 'string' ? control.value : parseJson(control.value, labels[name]);
+    } else if (control instanceof HTMLInputElement && control.type === 'number') {
+      if (control.value) args[name] = control.valueAsNumber;
     } else {
       args[name] = control instanceof HTMLInputElement ? control.checked : control.value;
     }
@@ -140,7 +157,7 @@ source.value = sample;
 renderGroup('audit');
 groups.forEach(button => button.onclick = () => renderGroup(button.dataset.mcpGroup!));
 select.addEventListener('change', renderOption);
-source.addEventListener('input', () => { drafts[sourceKind] = source.value; clearResult(); });
+source.addEventListener('input', () => { if (sourceKind) drafts[sourceKind] = source.value; clearResult(); });
 optionSlot.addEventListener('input', clearResult);
 run.addEventListener('click', () => {
   try {

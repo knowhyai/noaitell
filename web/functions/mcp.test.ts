@@ -32,24 +32,27 @@ it.each(MCP_VERSIONS)('negotiates %s and serves ready and tool calls', async pro
   expect(Object.hasOwn(body.result, 'structuredContent')).toBe(protocol >= '2025-06-18');
 });
 
-it('lists ten read-only tools with optional register and compatible original arguments', async () => {
+it('lists twelve read-only tools with optional register and compatible original arguments', async () => {
   const response = await post(request('tools/list'), recent);
   const { result } = await response.json();
   expect(result.tools.map((tool: { name: string }) => tool.name)).toEqual([
     'audit_ai_tells', 'clean_invisible_chars', 'fix_em_dashes', 'strip_ai_markdown', 'generate_humanize_prompt',
     'rewrite_ai_tells', 'check_style_guide', 'analyze_readability_cadence', 'batch_audit_documents', 'build_editorial_prompt',
+    'extract_voice_card', 'get_venue_editing_guide',
   ]);
   for (const tool of result.tools) {
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
   }
   for (const tool of result.tools.filter((entry: { name: string }) => ['audit_ai_tells', 'build_editorial_prompt', 'rewrite_ai_tells'].includes(entry.name))) {
-    expect(tool.inputSchema.properties.register).toMatchObject({ enum: ['general', 'technical', 'editorial', 'social'], default: 'general' });
+    const legacyRegisters = ['general', 'technical', 'editorial', 'social'];
+    const added = tool.name === 'rewrite_ai_tells' ? [] : ['release-notes', 'pr-review', 'postmortem', 'fiction'];
+    expect(tool.inputSchema.properties.register).toMatchObject({ enum: [...legacyRegisters, ...added], default: 'general' });
     expect(tool.inputSchema.required).toEqual(['text']);
   }
   for (const tool of result.tools.slice(0, 5)) {
     expect(tool.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 3 : 2);
+    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 5 : 2);
   }
   expect(result.tools.find((tool: { name: string }) => tool.name === 'build_editorial_prompt').inputSchema.properties.voiceSample)
     .toMatchObject({ type: 'string', maxLength: 12_000 });
@@ -81,8 +84,9 @@ it('handles the Chinese editorial regression cases through the MCP endpoint', as
   expect(audit.counts).toMatchObject({ emDashes: 1, punctuation: 0 });
   expect(audit.rhythm.sentenceLengths).not.toContain(1);
   expect(audit.matches.map((match: { text: string }) => match.text)).toEqual(expect.arrayContaining([
-    '换句话说', '遇到过类似问题吗？评论区聊聊你的看法！',
+    '不是速度，而是稳定', '遇到过类似问题吗？评论区聊聊你的看法！',
   ]));
+  expect(audit.matches.some((match: { text: string }) => match.text === '换句话说')).toBe(false);
   const rewritten = await call('rewrite_ai_tells', { text });
   expect(rewritten.cleanedText).toContain('“再核查一下 3.114。”随后抄写了结果——一切正常。');
   const batch = await call('batch_audit_documents', { documents: [{ name: 'test', text: text + '\u200B' }] });
@@ -95,13 +99,14 @@ it('handles the Chinese editorial regression cases through the MCP endpoint', as
 });
 
 it('applies the requested register to the HTTP audit and prompt and rejects unknown registers', async () => {
-  const text = '先停止服务，再更新配置。真正重要的是保留回滚路径。';
+  const text = '先停止服务，再更新配置。该框架全面赋能发布。';
   const call = async (name: string, register: string) =>
     (await (await post(request('tools/call', { name, arguments: { text, register } }), recent)).json()).result;
   const general = (await call('audit_ai_tells', 'general')).structuredContent;
   const technical = (await call('audit_ai_tells', 'technical')).structuredContent;
-  expect(general.matches).toEqual(expect.arrayContaining([expect.objectContaining({ ruleId: 'zh-steps' })]));
-  expect(technical.matches.some((match: { ruleId: string }) => match.ruleId === 'zh-steps')).toBe(false);
+  expect(general.matches).toEqual(expect.arrayContaining([expect.objectContaining({ ruleId: 'zh-false-agency' })]));
+  expect(technical.matches.some((match: { ruleId: string }) => match.ruleId === 'zh-false-agency')).toBe(false);
+  expect(general.preservedNotes).toContain('保留表达实际次序的词语。');
   expect(technical.naturalness).toHaveLength(5);
   const prompt = (await call('build_editorial_prompt', 'technical')).structuredContent;
   expect(prompt).toMatchObject({ language: 'zh', register: 'technical', prompt: expect.stringContaining('第二轮') });
@@ -109,7 +114,7 @@ it('applies the requested register to the HTTP audit and prompt and rejects unkn
 });
 
 it.each([
-  { name: 'audit_ai_tells', args: { text: '值得注意的是，方案可以赋能团队。', locale: 'zh' }, output: { counts: { clichés: 2 } } },
+  { name: 'audit_ai_tells', args: { text: '值得注意的是，方案可以赋能团队。', locale: 'zh' }, output: { counts: { clichés: 1, structural: 1 } } },
   { name: 'clean_invisible_chars', args: { text: '“hi”\u200B', normalizeQuotes: true }, output: { text: '"hi"', removedCount: 1 } },
   { name: 'fix_em_dashes', args: { text: 'The draft — incomplete — needs work.', replacement: 'parens' }, output: { text: 'The draft (incomplete) needs work.', changes: { dashes: 2 } } },
   { name: 'strip_ai_markdown', args: { text: '### Note\n\n**Read this** [1].', keepParagraphs: false }, output: { text: 'Note Read this.', changed: true } },
@@ -118,6 +123,9 @@ it.each([
   { name: 'check_style_guide', args: { text: '✅\nSynergy', rules: [{ find: 'synergy', replace: 'teamwork' }] }, output: { fixedText: '✅\nteamwork', matches: [{ line: 2, start: 2, end: 9, byteOffset: 4 }] } },
   { name: 'analyze_readability_cadence', args: { text: 'It runs each day. It posts each day. It works each day.' }, output: { uniform: true, burstiness: 0, repetitiveOpeners: [{ opener: 'it', count: 3 }] } },
   { name: 'batch_audit_documents', args: { documents: [{ name: 'Note', text: 'Synergy.' }, { name: 'Draft', text: 'Synergy\u200B and leverage.' }] }, output: { documents: [{ name: 'Draft' }, { name: 'Note' }], topClichés: [{ phrase: 'synergy', count: 2, documents: 2 }], totalInvisibleChars: 1 } },
+  { name: 'build_editorial_prompt', args: { text: 'It might help.', mode: 'deep' }, output: { prompt: expect.stringContaining('Pass 3 — Fact-Conservation') } },
+  { name: 'extract_voice_card', args: { samples: ['Hold on. Does it fit?'] }, output: { voiceCard: { sentenceCount: 2 }, banList: expect.any(Array) } },
+  { name: 'get_venue_editing_guide', args: { venue: 'pr-review' }, output: { openingRule: expect.stringContaining('file:line') } },
 ])('runs $name via JSON-RPC and returns matching text and structured content', async ({ name, args, output }) => {
   const response = await post(request('tools/call', { name, arguments: args }), recent);
   expect(response.status).toBe(200);

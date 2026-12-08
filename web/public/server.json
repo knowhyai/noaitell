@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.noaitell/noaitell",
   "title": "NoAITell",
-  "description": "9 deterministic audit, rewrite, cadence and batch tools + 4 resources + 5 slash prompts.",
+  "description": "12 read-only editorial tools for audits, cleanup, voice, venue guidance and batch review.",
   "version": "2.0.0",
   "websiteUrl": "https://noaitell.com/mcp/",
   "remotes": [{ "type": "streamable-http", "url": "https://noaitell.com/api/mcp" }]

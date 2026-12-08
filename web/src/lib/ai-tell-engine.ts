@@ -3,10 +3,12 @@ import { codePoint, describeInvisible, meaningfulJoiner } from '../engine/charac
 import { detectLanguage, segment, sentences } from '../engine/segments';
 import { simpleReplacements } from './tell-lexicon';
 import { bareUrlRanges } from '../engine/links';
-import { editorialRules, registerPresets, structureById, type Register, type StructuralId } from './editorial-rules';
+import { editorialRules, isTechnicalRegister, registerPresets, structureById, type Register, type StructuralId } from './editorial-rules';
 import { summarizeNaturalness } from './naturalness';
 import { decorativeHeading, isUnifiedDiff, markdownReviewLines, narratorComment, reviewDocuments } from './code-review';
 import { editorialSentences } from './editorial-sentences';
+import { contextualLegacyRules, inspectEditorialStructure, protectedEditorialProse, skipEditorialLexical,
+  type EditorialOptions } from './editorial-audit';
 
 export type Locale = 'auto' | 'en' | 'zh';
 export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese' | 'custom';
@@ -200,19 +202,41 @@ function codeReviewCues(text: string, diff: boolean) {
   return { candidates, headingGroups };
 }
 
-export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false, register: Register = 'general') {
+export function auditAiTells(text: string, locale: Locale = 'auto', expanded = false, register: Register = 'general',
+  options?: EditorialOptions) {
   const preset = registerPresets[register];
-  const prose = editorialProse(text, register);
   const diff = isUnifiedDiff(text);
-  const invisible = register === 'technical' || diff
+  const protectedText = options && protectedEditorialProse(text);
+  if (protectedText && diff) {
+    protectedText.notes.add('protected');
+    protectedText.prose = [];
+  }
+  const prose = protectedText ? protectedText.prose : editorialProse(text, register);
+  const technical = isTechnicalRegister(register);
+  const invisible = options || technical || diff
     ? prose.flatMap(part => invisibleMatches(part.text).map(match => ({
       ...match, start: match.start + part.start, end: match.end + part.start,
     })))
     : invisibleMatches(text);
   const matches: Match[] = [...invisible];
-  const { candidates: structural, headingGroups } = register === 'technical' || diff
+  const { candidates: structural, headingGroups } = technical || diff
     ? codeReviewCues(text, diff) : { candidates: [], headingGroups: [] };
   const language = locale === 'auto' ? detectLanguage(diff ? text : prose.map(part => part.text).join(' ')) : locale;
+  const precision = protectedText && inspectEditorialStructure(text, prose, protectedText.notes, locale, language, register, options!);
+  if (precision) {
+    if (!diff) {
+      let current = 0;
+      const protectedCandidates = [...structural].sort((a, b) => a.start - b.start);
+      const permitted = new Set(protectedCandidates.filter(cue => {
+        while (prose[current] && prose[current].start + prose[current].text.length <= cue.start) current++;
+        const range = prose[current];
+        return range && cue.start >= range.start && cue.end <= range.start + range.text.length;
+      }));
+      structural.splice(0, structural.length, ...structural.filter(cue => permitted.has(cue)));
+    }
+    structural.push(...precision.structural.map(({ ruleId, start, end }) => structuralMatch(ruleId, start, end)));
+    matches.push(...precision.punctuation.map(point => ({ category: 'punctuation' as const, ...point })));
+  }
   const chineseDashes: Match[] = [];
   const inChinese = chinesePunctuationContext(text, locale);
   for (const part of prose) {
@@ -220,8 +244,9 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       if ((locale === 'zh' && rule.category !== 'chinese') || (locale === 'en' && rule.category === 'chinese')) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
         const start = part.start + hit.index;
-        if (register === 'technical' && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
+        if (technical && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
         const plain = hit[0].toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ');
+        if (options && (skipEditorialLexical(plain) || register === 'fiction')) continue;
         const alternative = simpleReplacements.get(plain);
         const replacement = alternative && /^[A-Z]/.test(hit[0]) ? alternative[0].toUpperCase() + alternative.slice(1) : alternative;
         matches.push({ category: rule.category, ruleId: rule.id, start, end: start + hit[0].length, label: hit[0],
@@ -229,6 +254,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       }
     }
     for (const rule of editorialRules.structural) {
+      if (options && (contextualLegacyRules.has(rule.id) || register === 'fiction')) continue;
       if (!('pattern' in rule) || !preset[rule.weight] || ('locale' in rule && locale !== 'auto' && rule.locale !== locale)) continue;
       if ('registers' in rule && !(rule.registers as readonly Register[]).includes(register)) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
@@ -253,7 +279,13 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
           continue;
         }
       }
-      if (register === 'technical' && hit[0] === '–' && /\d/.test(text[start - 1] ?? '') && /\d/.test(text[start + 1] ?? '')) continue;
+      if (options) {
+        if (hit[0] === '—') chineseDashes.push({ category: 'punctuation', start, end: start + 1,
+          label: 'Em dash', reason: 'Repeated dash interruptions can give prose a predictable rhythm.',
+          suggestion: 'Keep dashes that serve the writer’s cadence.' });
+        continue;
+      }
+      if (technical && hit[0] === '–' && /\d/.test(text[start - 1] ?? '') && /\d/.test(text[start + 1] ?? '')) continue;
       const dash = /[—–]/.test(hit[0]);
       matches.push({ category: 'punctuation', start, end: start + 1, label: dash ? (hit[0] === '—' ? 'Em dash' : 'En dash') : 'Smart punctuation',
         reason: dash ? 'Repeated dash interruptions can give prose a predictable rhythm.' : 'Rich-text punctuation can survive a paste into a plain-text editor.',
@@ -294,7 +326,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     for (const dash of eligibleDashes) dash.coveredBy = 'dense-dashes';
   }
   const unclaimedChineseDashes = chineseDashes.filter(dash => !owners.covering(dash));
-  if (unclaimedChineseDashes.length >= 3) {
+  if (!options && unclaimedChineseDashes.length >= 3) {
     const hanCount = prose.reduce((sum, part) => sum + (part.text.match(/\p{Script=Han}/gu)?.length ?? 0), 0);
     if (unclaimedChineseDashes.length * 100 >= 3 * (hanCount || words)) {
       const first = unclaimedChineseDashes[0];
@@ -303,7 +335,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       matches.push(...unclaimedChineseDashes);
     }
   }
-  if (uniform) {
+  if (uniform && !options) {
     // Sentence-length uniformity is a document statistic. Anchor it to an
     // unclaimed sentence so the highlight does not obscure a lexical edit.
     const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
@@ -335,7 +367,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   };
   const naturalness = summarizeNaturalness({
     directness: transitions * preset.lexical * 3 + structuralByWeight('setup') * 4,
-    rhythm: structuralByWeight('cadence') * 4 + (uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
+    rhythm: structuralByWeight('cadence') * 4 + (!options && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
     specificity: vocabulary * preset.lexical * 3,
     structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
@@ -348,6 +380,12 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     counts: { invisible: invisible.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform },
     emDashesPer100Words, words,
+    ...(precision ? {
+      mode: options?.mode ?? 'safe', zhVariant: precision.zhVariant, preservedNotes: precision.preservedNotes,
+      authorGaps: addOffsets(text, precision.authorGaps.map(gap => ({
+        category: 'structural', label: 'Author detail needed', reason: gap.prompt, suggestion: gap.prompt, ...gap,
+      }))).map(({ start, end, byteOffset, line, text, suggestion }) => ({ start, end, byteOffset, line, text, prompt: suggestion })),
+    } : {}),
   };
 }
 

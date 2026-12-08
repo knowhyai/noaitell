@@ -184,7 +184,7 @@ async function inspector(page, width, theme) {
     const request = call => { if (call.url() === origin + '/api/mcp') payloads.push(call.postData()); };
     page.on('request', request);
     await remote.click();
-    await status.filter({ hasText: 'Endpoint verified · 10 tools' }).waitFor();
+    await status.filter({ hasText: 'Endpoint verified · 12 tools' }).waitFor();
     page.off('request', request);
     assert.ok(payloads.length >= 4 && !payloads.some(body => body.includes('PRIVATE-QA-DRAFT')));
     assert.ok(Object.hasOwn(JSON.parse(await result.innerText()), resultKey), name);

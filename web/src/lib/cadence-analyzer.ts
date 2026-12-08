@@ -9,10 +9,10 @@ export function analyzeReadabilityCadence(text: string, locale: Locale = 'auto')
   return cadenceFromRhythm(text, rhythm, locale);
 }
 
-export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale = 'auto', register: Register = 'general') {
+export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale = 'auto', register: Register = 'general', protectedProse?: { text: string; start: number }[]) {
   const segmenter = new Intl.Segmenter(locale === 'zh' ? 'zh' : 'en', { granularity: 'word' });
   const words = (value: string) => [...segmenter.segment(value)].filter(word => word.isWordLike);
-  const prose = editorialProse(text, register);
+  const prose = protectedProse ?? editorialProse(text, register);
   const proseSentences = prose.flatMap(part => editorialSentences(part.text, part.start)).filter(sentence => words(sentence.text).length);
   const starters = proseSentences.map(sentence => {
     const value = sentence.text.trimStart().replace(/^["“‘(]+/u, '');
@@ -34,9 +34,9 @@ export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditA
       overlong: paragraphWords >= 120 || (paragraphWords >= 65 && sentenceCount <= 2) };
   });
   const suggestions = [
-    ...(rhythm.uniform ? ['The sentences are similar in length. Try a short sentence for the main claim, with detail in the next one.'] : []),
-    ...repetitiveOpeners.map(item => `${item.count} consecutive sentences start with “${item.opener}”. Vary an opener near sentence ${item.startSentence}.`),
-    ...(triadicSentences.length >= 2 ? [`Sentences ${triadicSentences.slice(0, 6).join(', ')} use three-part lists. Keep the strongest item or explain why each one matters.`] : []),
+    ...(!protectedProse && rhythm.uniform ? ['The sentences are similar in length. Try a short sentence for the main claim, with detail in the next one.'] : []),
+    ...(protectedProse ? [] : repetitiveOpeners).map(item => `${item.count} consecutive sentences start with “${item.opener}”. Vary an opener near sentence ${item.startSentence}.`),
+    ...(!protectedProse && triadicSentences.length >= 2 ? [`Sentences ${triadicSentences.slice(0, 6).join(', ')} use three-part lists. Keep the strongest item or explain why each one matters.`] : []),
     ...paragraphs.filter(item => item.overlong).map(item => `Paragraph ${item.paragraph} runs to ${item.words} words. Start a new paragraph where the topic shifts.`),
   ];
   const mean = rhythm.sentenceLengths.reduce((sum, length) => sum + length, 0) / Math.max(1, rhythm.sentenceCount);

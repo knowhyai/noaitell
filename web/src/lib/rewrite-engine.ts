@@ -3,12 +3,13 @@ import { applyEdits, styleMatches, type StyleRule } from './style-guide';
 import { registerPresets, type Register, type StructuralId } from './editorial-rules';
 import { rewriteAlternatives } from './tell-lexicon';
 import { isUnifiedDiff } from './code-review';
+import type { EditorialOptions } from './editorial-audit';
 import { detectLanguage } from '../engine/segments';
 
 export const isCliché = (tell: Tell) => ['vocabulary', 'transition', 'chinese'].includes(tell.category);
 
-export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = [], register: Register = 'general') {
-  const audit = auditAiTells(text, locale, true, register);
+export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = [], register: Register = 'general', options?: EditorialOptions) {
+  const audit = auditAiTells(text, locale, true, register, options);
   const shells = audit.matches.filter(match => match.category === 'structural' && match.ruleId !== 'uniform-rhythm');
   const prose = rules.length && (register === 'technical' || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
   let partIndex = 0;

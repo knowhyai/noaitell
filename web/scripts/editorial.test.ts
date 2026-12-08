@@ -108,12 +108,22 @@ it('runs the bundled skill in isolation on text, stdin, DOCX and PNG', () => {
     const chinese = '先停止服务，再更新配置。真正重要的是保留回滚路径。';
     const general = run(['audit', '-', '--register', 'general'], chinese);
     const technical = run(['audit', '-', '--register', 'technical'], chinese);
-    expect(general.audit.counts.structural).toBeGreaterThan(technical.audit.counts.structural);
+    expect(general.audit.matches.some(({ ruleId }: { ruleId: string }) => ruleId === 'zh-steps')).toBe(false);
+    expect(general.audit.preservedNotes).toContain('保留表达实际次序的词语。');
     expect(technical.audit.naturalness).toHaveLength(5);
     const prompt = execFileSync(process.execPath, ['noaitell.mjs', 'audit', '-', '--prompt', '--register', 'technical'],
       { cwd: isolated, input: chinese, encoding: 'utf8' });
     expect(prompt).toContain('第二轮');
     expect(prompt).toContain(JSON.stringify(chinese));
+    const deeper = run(['audit', '-', '--register', 'postmortem', '--mode', 'deep', '--zh-variant', 'zh-Hant'],
+      '新流程顯著提升效率。新設定大幅優化交接體驗。');
+    expect(deeper.audit).toMatchObject({ mode: 'deep', zhVariant: 'zh-Hant', register: 'postmortem', authorGaps: [expect.any(Object)] });
+    const reference = 'Hold on. Then pull the first latch. Then check the door.';
+    put('sample.md', reference);
+    const voice = run(['voice-card', 'sample.md', '--locale', 'en', '--ban', 'stock phrase']);
+    expect(voice.voiceCard.preferredTransitions).toEqual([{ text: 'then', count: 2 }]);
+    expect(voice.banList).toContain('stock phrase');
+    expect(voice.portablePromptBlock).not.toContain(reference);
     expect(() => run(['audit', 'draft.md', '--register', 'invalid'])).toThrow();
     expect(run(['audit', 'draft.md'])).toEqual(run(['audit', '-'], source));
     expect(run(['audit', 'draft.txt']).audit.counts.invisible).toBe(1);

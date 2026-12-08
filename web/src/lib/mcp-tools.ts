@@ -1,10 +1,13 @@
 import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type DashRule, type Locale, type Tone } from './ai-tell-engine';
 
 import { buildEditorialPrompt } from './editorial-prompt';
-import { registers, structureById, type Register, type StructuralId } from './editorial-rules';
+import { editorialRegisters, registers, structureById, type Register, type StructuralId } from './editorial-rules';
 import { analyzeReadabilityCadence } from './cadence-analyzer';
 import { auditWriting, isCliché, replacementChoices, rewriteAiTells } from './rewrite-engine';
 import { checkStyleGuide, MAX_RULES, validateStyleRules, type StyleRule } from './style-guide';
+import { editorialModes, zhVariants, type EditorialMode, type ZhVariant } from './editorial-audit';
+import { extractVoiceCard, MAX_EXTRA_BANS, MAX_SAMPLE_LENGTH, MAX_VOICE_SAMPLES } from './voice-card';
+import { getVenueEditingGuide, venues, venueLocales, type Venue, type VenueLocale } from './venue-guide';
 import { MAX_VOICE_SAMPLE_LENGTH } from './voice-fingerprint';
 
 export const MCP_MAX_TEXT = 24_000;
@@ -15,13 +18,15 @@ const textSchema = { type: 'string', maxLength: MCP_MAX_TEXT, description: 'Sour
 
 type Arguments = Record<string, unknown>;
 type Scalar = { type: 'string'; enum?: readonly string[]; default?: string; minLength?: number; maxLength?: number } |
-  { type: 'boolean'; default?: boolean };
+  { type: 'boolean'; default?: boolean } | { type: 'integer'; minimum: number; maximum: number };
 type ObjectSchema = { type: 'object'; properties: Record<string, Schema>; required: string[]; additionalProperties: false };
-type Schema = (Scalar | ObjectSchema | { type: 'array'; items: ObjectSchema; maxItems: number; minItems?: number }) & { description?: string };
+type Schema = (Scalar | ObjectSchema | { type: 'array'; items: Schema; maxItems: number; minItems?: number }) & { description?: string };
 type Option = { name: string; description: string; schema: Scalar };
 const localeSchema = { type: 'string', enum: ['auto', 'en', 'zh'], default: 'auto' } as const;
 
 const registerSchema = { type: 'string', enum: registers, default: 'general' } as const;
+const editorialRegisterSchema = { ...registerSchema, enum: editorialRegisters };
+const modeSchema = { type: 'string', enum: editorialModes, default: 'safe' } as const;
 
 function object(properties: Record<string, Schema>, required: string[]): ObjectSchema {
   return { type: 'object', properties, required, additionalProperties: false };
@@ -46,8 +51,10 @@ const ruleProperties = {
 
 export const mcpTools = [
   defineTool('audit_ai_tells', 'Audit AI tells', 'Find rule-based surface cues and formatting artifacts with precise offsets.',
-    object({ text: textSchema, locale: { ...localeSchema, description: 'Language filter for phrase and structure matches.' }, register: registerSchema }, ['text']),
-    ({ text, locale, register }) => auditAiTells(text as string, locale as Locale, false, register as Register), 'audit'),
+    object({ text: textSchema, locale: { ...localeSchema, description: 'Language filter for phrase and structure matches.' }, register: editorialRegisterSchema,
+      mode: modeSchema, zhVariant: { type: 'string', enum: zhVariants, default: 'auto' } }, ['text']),
+    ({ text, locale, register, mode, zhVariant }) => auditAiTells(text as string, locale as Locale, false, register as Register,
+      { mode: mode as EditorialMode, zhVariant: zhVariant as ZhVariant }), 'audit'),
   tool('clean_invisible_chars', 'Clean invisible characters', 'Remove invisible copy artifacts and report code points and counts.', {
     name: 'normalizeQuotes', description: 'Straighten curly single and double quotation marks.',
     schema: { type: 'boolean', default: false },
@@ -85,15 +92,31 @@ export const mcpTools = [
       name: { type: 'string', minLength: 1, maxLength: 200 }, text: textSchema,
     }, ['name', 'text']) }, locale: localeSchema }, ['documents']),
     ({ documents, locale }) => batchAudit(documents as { name: string; text: string }[], locale as Locale)),
-  defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare a two-pass editorial rewrite prompt with optional style metrics from a writing sample.',
-    object({ text: textSchema, locale: localeSchema, register: registerSchema, voiceSample: {
+  defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare safe or deep editorial instructions with source-preservation checks and optional author voice metrics.',
+    object({ text: textSchema, locale: localeSchema, register: editorialRegisterSchema, mode: modeSchema,
+      maxEdits: { type: 'integer', minimum: 1, maximum: 12, description: 'Maximum edits in deep mode. Defaults to five.' }, voiceSample: {
       type: 'string', maxLength: MAX_VOICE_SAMPLE_LENGTH, description: 'Optional author-approved writing sample. The prompt includes measured style traits only.',
     } }, ['text']),
-    ({ text, locale, register, voiceSample }) => {
+    ({ text, locale, register, voiceSample, mode, maxEdits }) => {
       const source = text as string;
-      const audit = auditWriting(source, locale as Locale, [], register as Register);
-      return { prompt: buildEditorialPrompt(source, audit, { voiceSample: voiceSample as string | undefined }), language: audit.language, register: audit.register };
+      const audit = auditWriting(source, locale as Locale, [], register as Register, { mode: mode as EditorialMode });
+      return { prompt: buildEditorialPrompt(source, audit, { voiceSample: voiceSample as string | undefined,
+        mode: mode as EditorialMode, maxEdits: maxEdits as number | undefined }), language: audit.language, register: audit.register };
     }, 'audit'),
+  defineTool('extract_voice_card', 'Extract voice card', 'Measure sentence and diction habits from author-owned excerpts and build a portable voice card.',
+    object({ samples: { type: 'array', minItems: 1, maxItems: MAX_VOICE_SAMPLES, items: { type: 'string', maxLength: MAX_SAMPLE_LENGTH },
+      description: 'Author-owned excerpts. Up to 24,000 characters across all samples.' }, locale: localeSchema,
+      extraBans: { type: 'array', maxItems: MAX_EXTRA_BANS, items: { type: 'string' } } }, ['samples']),
+    ({ samples, locale, extraBans }) => {
+      try { return extractVoiceCard(samples as string[], locale as Locale, extraBans as string[] | undefined); }
+      catch (error) {
+        if (error instanceof RangeError) throw new InvalidArguments(error.message);
+        throw error;
+      }
+    }, 'audit'),
+  defineTool('get_venue_editing_guide', 'Get venue editing guide', 'Get an opening rule, structural checks and preservation guidance for the intended venue.',
+    object({ venue: { type: 'string', enum: venues }, locale: { type: 'string', enum: venueLocales, default: 'en' } }, ['venue']),
+    ({ venue, locale }) => getVenueEditingGuide(venue as Venue, locale as VenueLocale), 'audit'),
 ];
 
 function batchAudit(documents: { name: string; text: string }[], locale: Locale) {
@@ -160,6 +183,8 @@ function validate(schema: Schema, value: unknown, path = 'arguments'): unknown {
     case 'array':
       if (!Array.isArray(value) || value.length < (schema.minItems ?? 0) || value.length > schema.maxItems) return fail();
       return value.map((entry, i) => validate(schema.items, entry, `${path}[${i}]`));
+    case 'integer':
+      return typeof value === 'number' && Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum ? value : fail();
     case 'boolean':
       return typeof value === 'boolean' ? value : fail();
     case 'string':
@@ -173,7 +198,7 @@ function validate(schema: Schema, value: unknown, path = 'arguments'): unknown {
 export function runMcpTool(name: unknown, value: unknown) {
   const tool = mcpTools.find(item => item.definition.name === name);
   if (!tool) throw new InvalidArguments('Unknown tool.');
-  if (tool.group === 'audit' && (!isRecord(value) || !Object.hasOwn(value, 'text') || !validText(value.text))) {
+  if (tool.group === 'audit' && Object.hasOwn(tool.definition.inputSchema.properties, 'text') && (!isRecord(value) || !Object.hasOwn(value, 'text') || !validText(value.text))) {
     throw new InvalidArguments(`Text must be a string of up to ${MCP_MAX_TEXT.toLocaleString('en-US')} characters.`);
   }
   return tool.run(validate(tool.definition.inputSchema, value) as Arguments);
