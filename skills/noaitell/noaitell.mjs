@@ -7504,6 +7504,7 @@ var zhVariants = ["auto", "zh-Hans", "zh-Hant"];
 var han = new RegExp("\\p{Script=Han}", "u");
 var hanCount = (text) => text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0;
 var pairedQuotes = /“[^”\r\n]+”|‘[^’\r\n]+’|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
+var layerAQuotes = /“[^”\r\n]+”|‘[^\r\n]+?\u2019(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'[^\r\n]+?'(?![\p{L}\p{N}])|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
 var tableRow = /^[ \t]*\|[^\r\n]*\|[ \t]*$|^[ \t]*[^\r\n|]+\|[^\r\n]*(?=\r?\n[ \t]*:?-{3,}[^\r\n]*\|)/gm;
 var evidence = /\d|\b(?:for example|for instance|measured|benchmark|logs? show)\b|例如|譬如|实测|實測|日志显示|日誌顯示/u;
 var abstractZh = /显著提升|顯著提升|大幅优化|大幅優化|全面改善|有效赋能|有效賦能|持续增强|持續增強/u;
@@ -7628,15 +7629,18 @@ var preservationZh = {
   contrast: "保留可能用于辨析或纠正事实的单处对比。",
   diction: "保留可能具有字面、技术或比喻含义的词语。"
 };
-function protectedEditorialProse(text) {
+function protectedEditorialProse(text, { keepQuoteDelimiters = true } = {}) {
   const notes = /* @__PURE__ */ new Set();
   const excluded = segment(text).filter((part2) => part2.excluded);
   let cursor = 0;
-  const quotes = [...text.matchAll(pairedQuotes)].filter(({ index }) => {
+  const quotes = [...text.matchAll(keepQuoteDelimiters ? pairedQuotes : layerAQuotes)].filter(({ index }) => {
     while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
     return !excluded[cursor] || index < excluded[cursor].start;
   });
-  const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.concat([...text.matchAll(tableRow)]).map((hit) => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
+  const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.map((hit) => {
+    const trim = !keepQuoteDelimiters && /^[“‘]/u.test(hit[0]) ? 1 : 0;
+    return { start: hit.index + trim, end: hit.index + hit[0].length - trim };
+  }), ...[...text.matchAll(tableRow)].map((hit) => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
   if (quotes.length) notes.add("quotes");
   if (protectedRanges.length) notes.add("protected");
   const prose = [];
@@ -8569,8 +8573,8 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
     });
     if (sentence) owners.accepted.push(structuralMatch("uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length));
   }
-  const scored = matches.filter((match) => !match.coveredBy);
-  const count = (category) => scored.filter((match) => match.category === category).length;
+  const scored2 = matches.filter((match) => !match.coveredBy);
+  const count = (category) => scored2.filter((match) => match.category === category).length;
   const transitions3 = count("transition");
   const vocabulary2 = count("vocabulary") + count("chinese");
   const clichés2 = transitions3 + vocabulary2;
@@ -10192,6 +10196,23 @@ function unzipSync(data, opts) {
   return files;
 }
 
+// ../web/src/lib/office-zip.ts
+var MAX_EXPANDED_BYTES = 24 * 1024 * 1024;
+function readOfficeZip(bytes) {
+  let expanded = 0;
+  let entries = 0;
+  const names = /* @__PURE__ */ new Set();
+  return unzipSync(bytes, { filter: (file) => {
+    if (!file.name || file.name === "__proto__" || file.name.startsWith("/") || file.name.includes("\\") || file.name.split("/").includes("..") || names.has(file.name)) {
+      throw new Error("The Office archive contains invalid part names.");
+    }
+    names.add(file.name);
+    expanded += Math.max(file.originalSize, file.compression === 0 ? file.size : 0);
+    if (++entries > 3e3 || expanded > MAX_EXPANDED_BYTES) throw new Error("This Office archive exceeds the local expansion limit.");
+    return true;
+  } });
+}
+
 // ../web/node_modules/diff/libesm/diff/base.js
 var Diff = class {
   diff(oldStr, newStr, options = {}) {
@@ -10427,7 +10448,6 @@ var separators = /* @__PURE__ */ new Set([
   "footnoteReference",
   "endnoteReference"
 ]);
-var MAX_EXPANDED_BYTES = 24 * 1024 * 1024;
 var encoder2 = new TextEncoder();
 function* childElements(parent) {
   for (let child = parent.firstChild; child; child = child.nextSibling) {
@@ -10464,18 +10484,7 @@ function textGroups(doc) {
 }
 var groupText = (nodes) => nodes.map((node) => node.textContent ?? "").join("");
 function readDocx(bytes, parser = new DOMParser()) {
-  let expanded = 0;
-  let entries = 0;
-  const names = /* @__PURE__ */ new Set();
-  const files = unzipSync(bytes, { filter: (file) => {
-    if (!file.name || file.name === "__proto__" || file.name.startsWith("/") || file.name.includes("\\") || file.name.split("/").includes("..") || names.has(file.name)) {
-      throw new Error("The Word archive contains invalid part names.");
-    }
-    names.add(file.name);
-    expanded += Math.max(file.originalSize, file.compression === 0 ? file.size : 0);
-    if (++entries > 3e3 || expanded > MAX_EXPANDED_BYTES) throw new Error("This Word archive exceeds the local expansion limit.");
-    return true;
-  } });
+  const files = readOfficeZip(bytes);
   if (!Object.hasOwn(files, "word/document.xml") || !Object.hasOwn(files, "[Content_Types].xml")) {
     throw new Error("A Word document must contain word/document.xml and [Content_Types].xml.");
   }
@@ -10541,7 +10550,7 @@ function artifactEdits(before, after) {
   }
   return edits;
 }
-function cleanDocx(input, options = {}, serializer = new XMLSerializer(), zipMtime) {
+function cleanDocx(input, options = {}, serializer = new XMLSerializer(), zipMtime, cleanGroup) {
   let removedInvisibleCount = 0;
   let replacementCount = 0;
   const files = { ...input.files };
@@ -10552,7 +10561,7 @@ function cleanDocx(input, options = {}, serializer = new XMLSerializer(), zipMti
     const doc = part2.doc.cloneNode(true);
     for (const group of textGroups(doc)) {
       const source = groupText(group);
-      const result = rewriteAiTells(source, { ...options, stripMarkdown: false });
+      const result = cleanGroup?.(source) ?? rewriteAiTells(source, { ...options, stripMarkdown: false });
       const cleaned = cleanXmlText(result.cleanedText);
       resultText.push(cleaned);
       removedInvisibleCount += result.removedInvisibleCount;
@@ -10821,12 +10830,12 @@ function spendTextBudget(length, budget, max2) {
   budget.remaining = Math.max(0, budget.remaining - length);
   if (length > max2) throw new Error("Metadata text exceeds the inspection limit");
 }
-function inflateText(bytes, decoder2, budget) {
+function inflateText(bytes, decoder3, budget) {
   let text = "", remaining = limit;
   const stream = new Unzlib((chunk, final) => {
     spendTextBudget(chunk.length, budget, Math.min(remaining, budget.remaining));
     remaining -= chunk.length;
-    text += decoder2.decode(chunk, { stream: !final });
+    text += decoder3.decode(chunk, { stream: !final });
   });
   const end = Math.max(0, bytes.length - 4);
   for (let pos = 0; pos < end; pos += 1024) stream.push(bytes.subarray(pos, Math.min(pos + 1024, end)));
@@ -10836,10 +10845,10 @@ function inflateText(bytes, decoder2, budget) {
 function pngText(type, bytes, budget) {
   const keyEnd = bytes.indexOf(0);
   const key = keyEnd > 0 && keyEnd <= 79 ? ascii(bytes, 0, keyEnd) : "";
-  const decode = (textBytes, decoder2, compressed = false) => {
-    if (compressed) return inflateText(textBytes, decoder2, budget);
+  const decode = (textBytes, decoder3, compressed = false) => {
+    if (compressed) return inflateText(textBytes, decoder3, budget);
     spendTextBudget(textBytes.length, budget, Math.min(limit, budget.remaining));
-    return decoder2.decode(textBytes);
+    return decoder3.decode(textBytes);
   };
   try {
     if (!key) throw new Error("Invalid PNG text keyword");
@@ -11172,14 +11181,14 @@ function extractVoiceCard(samples, locale = "auto", extraBans = []) {
     if (clean2 && !bans.has(key)) bans.set(key, clean2);
   }
   const banList = [...bans.values()];
-  const measurements = lengths.length ? zh2 ? `- 句长中位数 ${median} 字，中间一半为 ${q1}–${q3} 字。短句占 ${Math.round(shortSentenceShare * 100)}%。
+  const measurements2 = lengths.length ? zh2 ? `- 句长中位数 ${median} 字，中间一半为 ${q1}–${q3} 字。短句占 ${Math.round(shortSentenceShare * 100)}%。
 - 每千字标点频次（破折号、冒号、问号、叹号）为 ${punctuationSignature.emDash} / ${punctuationSignature.colon} / ${punctuationSignature.question} / ${punctuationSignature.exclamation}。` : `- Median sentence length ${median} ${unit}. Middle half ${q1}–${q3}. Short sentences ${Math.round(shortSentenceShare * 100)}%.
 - Punctuation per 1,000 ${unit} (em dash, colon, question, exclamation) ${punctuationSignature.emDash} / ${punctuationSignature.colon} / ${punctuationSignature.question} / ${punctuationSignature.exclamation}.` : zh2 ? "- 样本没有可测量的正文。" : "- The excerpts contain no measurable prose.";
   const observed = preferredTransitions.length ? [`- ${zh2 ? "常用过渡" : "Recurring transitions"} · ${preferredTransitions.map(({ text }) => text).join(", ")}`] : [];
   return { voiceCard, banList, portablePromptBlock: [
     "## Voice Card",
     zh2 ? "以实测习惯为参考。作者习惯优先于通用编辑规则。" : "Use the observed habits as a guide. Author habits take precedence over generic editing rules.",
-    measurements,
+    measurements2,
     ...observed,
     ...ruleOverrides.map((rule2) => `- ${rule2}`),
     "",
@@ -11189,14 +11198,171 @@ function extractVoiceCard(samples, locale = "auto", extraBans = []) {
   ].join("\n") };
 }
 
+// src/layer-a.ts
+var antiFakeVoice = {
+  en: "Anti-Fake-Voice Guard. Never invent first-person anecdotes, imply personal experience, force contrarianism, perform candor, or introduce an artificial persona. Preserve deliberate rough edges, the author’s point of view, and domain terminology. Ask the author for missing examples or evidence.",
+  zh: "防伪文风约束。不得编造第一人称轶事或暗示亲历，不要刻意唱反调、表演坦率或虚构人设。保留作者有意留下的棱角、叙述视角和领域术语。缺少案例或证据时请作者补充。"
+};
+function cleanPass(text) {
+  const protectedParts = protectedEditorialProse(text, { keepQuoteDelimiters: false }).prose;
+  const sentences2 = editorialSentences(text);
+  let cursor = 0;
+  let sentenceIndex = 0;
+  let removedInvisibleCount = 0;
+  let cleanedText = "";
+  for (const part2 of protectedParts) {
+    cleanedText += text.slice(cursor, part2.start);
+    const end = part2.start + part2.text.length;
+    let start = part2.start;
+    while (start < end) {
+      while (sentenceIndex < sentences2.length && sentences2[sentenceIndex].start + sentences2[sentenceIndex].text.length <= start) sentenceIndex++;
+      const sentence = sentences2[sentenceIndex];
+      const next = sentence ? Math.min(end, sentence.start + sentence.text.length) : end;
+      const source = text.slice(start, next);
+      const locale = sentence?.language === "zh" ? "zh" : "en";
+      const invisible2 = cleanInvisibleChars(source, true, locale);
+      removedInvisibleCount += invisible2.removedCount;
+      let dashes = invisible2.text.replace(/(?<=\d)—(?=\d)/gu, "-");
+      const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+      if (locale === "en") {
+        dashes = dashes.replace(/^([ \t]*)[—–](?=[ \t])/gmu, (match, indent, offset) => offset > 0 || /^[ \t]*$/u.test(text.slice(lineStart, start)) ? indent + "--" : match);
+      }
+      cleanedText += fixEmDashes(dashes, "space-hyphen", false, locale).text;
+      start = next;
+    }
+    cursor = end;
+  }
+  return { cleanedText: cleanedText + text.slice(cursor), removedInvisibleCount };
+}
+function layerA(input) {
+  if (isUnifiedDiff(input)) return { cleanedText: input, removedInvisibleCount: 0, replacements: [] };
+  let text = input;
+  let removedInvisibleCount = 0;
+  for (let pass = 0; pass < 8; pass++) {
+    const result = cleanPass(text);
+    removedInvisibleCount += result.removedInvisibleCount;
+    if (result.cleanedText === text) return { cleanedText: text, removedInvisibleCount, replacements: [] };
+    text = result.cleanedText;
+  }
+  throw new Error("Layer A did not stabilize. Review the punctuation and formatting locally.");
+}
+
+// src/stylometry.ts
+var windowSize = 30;
+var longSentence = 25;
+var measurements = {
+  mattr: "Mean distinct-token proportion across consecutive 30-word windows.",
+  burstinessCv: "Population standard deviation of sentence word counts divided by mean sentence length. Requires two sentences.",
+  aiCadenceDensityPer100Words: "Uncovered cadence rule matches per 100 words.",
+  compositeGauge: "Mean of the short-sentence score and the editorial cue score (0–100). Sentences over 25 words count against the first score, and each editorial cue per 100 words subtracts 10 from the second score."
+};
+var gaugeNote = "These measurements describe observable prose and rule matches. They do not determine authorship, establish factual accuracy, or predict detector results.";
+var scored = (match) => match.coveredBy === void 0;
+var round = (value) => Math.round(value * 1e4) / 1e4;
+var segmenters = {
+  en: { words: new Intl.Segmenter("en", { granularity: "word" }), sentences: new Intl.Segmenter("en", { granularity: "sentence" }) },
+  zh: { words: new Intl.Segmenter("zh", { granularity: "word" }), sentences: new Intl.Segmenter("zh", { granularity: "sentence" }) }
+};
+function mattr(tokens) {
+  const frequencies = /* @__PURE__ */ new Map();
+  let distinctTotal = 0;
+  for (let index = 0; index < tokens.length; index++) {
+    if (index >= windowSize) {
+      const expired = tokens[index - windowSize];
+      const remaining = frequencies.get(expired) - 1;
+      if (remaining) frequencies.set(expired, remaining);
+      else frequencies.delete(expired);
+    }
+    const word = tokens[index];
+    frequencies.set(word, (frequencies.get(word) ?? 0) + 1);
+    if (index >= windowSize - 1) distinctTotal += frequencies.size;
+  }
+  return distinctTotal / ((tokens.length - windowSize + 1) * windowSize);
+}
+function measureStylometry(text, register, options) {
+  const regions = isUnifiedDiff(text) ? [] : protectedEditorialProse(text).prose;
+  let end = 0;
+  const prose = regions.map(({ start, text: part2 }) => {
+    const previous = end;
+    end = start + part2.length;
+    return text.slice(previous, start).replace(/[^\r\n]/g, " ") + part2;
+  }).join("");
+  const language = detectLanguage(prose);
+  const { words, sentences: sentences2 } = segmenters[language];
+  const tokens = [];
+  const lengths = [];
+  for (const paragraph of prose.split(/\r?\n[ \t]*\r?\n/u)) {
+    for (const sentence of sentences2.segment(paragraph)) {
+      const start = tokens.length;
+      for (const word of words.segment(sentence.segment)) {
+        if (word.isWordLike) tokens.push(word.segment.normalize("NFC").toLowerCase().replaceAll("’", "'"));
+      }
+      if (tokens.length > start) lengths.push(tokens.length - start);
+    }
+  }
+  const wordCount2 = tokens.length;
+  const sentenceCount = lengths.length;
+  const base = {
+    language,
+    wordCount: wordCount2,
+    sentenceCount,
+    minimumWords: windowSize,
+    mattrWindowWords: windowSize,
+    measures: measurements,
+    note: gaugeNote
+  };
+  if (wordCount2 < windowSize) return {
+    ...base,
+    status: "insufficient_length",
+    mattr: null,
+    burstinessCv: null,
+    aiCadenceDensityPer100Words: null,
+    compositeGauge: null
+  };
+  const mean = wordCount2 / sentenceCount;
+  const variance = lengths.reduce((sum, length) => sum + (length - mean) ** 2, 0) / sentenceCount;
+  const matches = auditWriting(text, "auto", [], register, options).matches.filter(scored);
+  const cadenceCues = matches.filter((match) => match.category === "structural" && structureById[match.ruleId]?.weight === "cadence").length;
+  const editorialCues = matches.filter((match) => ["vocabulary", "transition", "chinese", "structural"].includes(match.category)).length;
+  const readability = 100 * (1 - lengths.filter((length) => length > longSentence).length / sentenceCount);
+  const editorial = Math.max(0, 100 - editorialCues * 1e3 / wordCount2);
+  return {
+    ...base,
+    status: "ok",
+    mattr: round(mattr(tokens)),
+    burstinessCv: sentenceCount < 2 ? null : round(Math.sqrt(variance) / mean),
+    aiCadenceDensityPer100Words: round(cadenceCues * 100 / wordCount2),
+    compositeGauge: round((readability + editorial) / 2)
+  };
+}
+function stylometryDelta(before, after) {
+  if (before.status !== "ok" || after.status !== "ok") return { status: "insufficient_length", delta: null };
+  if (before.language !== after.language) return { status: "different_languages", delta: null };
+  return { status: "ok", delta: {
+    wordCount: after.wordCount - before.wordCount,
+    sentenceCount: after.sentenceCount - before.sentenceCount,
+    mattr: round(after.mattr - before.mattr),
+    burstinessCv: before.burstinessCv === null || after.burstinessCv === null ? null : round(after.burstinessCv - before.burstinessCv),
+    aiCadenceDensityPer100Words: round(after.aiCadenceDensityPer100Words - before.aiCadenceDensityPer100Words),
+    compositeGauge: round(after.compositeGauge - before.compositeGauge)
+  } };
+}
+
 // src/local.ts
 var commands = [
   `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join("|")}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>]`,
   "voice-card <sample1.md> [sample2.md ...] [--locale auto|en|zh] [--ban <phrase> ...]",
+  "layer-a <draft.md|draft.txt|draft.docx> <new-output>",
+  "--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]",
+  "--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]",
   "clean <draft.md|draft.txt|draft.docx> <new-output>",
   "image-inspect <image>",
   "image-strip <ai-c2pa|gps|all> <image> <new-output>"
 ];
+function bytesView(buffer) {
+  if (buffer.buffer instanceof ArrayBuffer) return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+  return Uint8Array.from(buffer);
+}
 async function readInput(path, limit2) {
   if (path === "-") {
     const chunks = [];
@@ -11204,9 +11370,9 @@ async function readInput(path, limit2) {
     for await (const chunk of process.stdin) {
       size += chunk.length;
       if (size > limit2) throw new Error("Input exceeds the local size limit.");
-      chunks.push(chunk);
+      chunks.push(bytesView(chunk));
     }
-    return Buffer.concat(chunks);
+    return bytesView(Buffer.concat(chunks, size));
   }
   const fd2 = openSync(path, "r");
   try {
@@ -11214,7 +11380,7 @@ async function readInput(path, limit2) {
     if (!info.isFile() || info.size > limit2) throw new Error("Expected a local file within the size limit.");
     const bytes = readFileSync(fd2);
     if (bytes.length > limit2) throw new Error("Input exceeds the local size limit.");
-    return bytes;
+    return bytesView(bytes);
   } finally {
     closeSync(fd2);
   }
@@ -11230,8 +11396,10 @@ function openDocx(bytes) {
 }
 function printAudit(text, { register, prompt, mode, zhVariant }, voiceSample) {
   const audit = auditWriting(text, "auto", [], register, { mode, zhVariant });
-  if (prompt) console.log(buildEditorialPrompt(text, audit, { voiceSample, mode }));
-  else {
+  if (prompt) {
+    const workflow = audit.language === "zh" ? "对已通过第一遍本地 Layer A 清理的正文执行编辑。编辑完成后，须再次用本地 layer-a 命令处理改稿，并用 --compare 复核后再交付。仅用于编辑与格式卫生。" : "Edit the source that has already passed local Layer A cleanup. After rewriting, run the local layer-a command again and verify the derivative with --compare before delivery. Use this workflow for editorial and formatting hygiene.";
+    console.log([antiFakeVoice[audit.language], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join("\n\n"));
+  } else {
     const cadence = cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
     console.log(JSON.stringify({ audit, cadence }));
   }
@@ -11267,6 +11435,56 @@ function auditOptions(args) {
   }
   return { register: register ?? "general", mode: mode ?? "safe", zhVariant: zhVariant ?? "auto", prompt: prompt || voiceFile !== void 0, voiceFile };
 }
+var decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+var wordSerializer = {
+  serializeToString: (node) => new import_xmldom.XMLSerializer().serializeToString(node)
+};
+var wordTimestamp = new Date(2020, 0, 1);
+var draftExtensions = [".md", ".txt", ".docx"];
+async function readDraft(file, allowStdin = false) {
+  const extension = extname(file).toLowerCase();
+  if (!draftExtensions.includes(extension) && !(allowStdin && file === "-")) {
+    throw new Error("Expected Markdown, UTF-8 text, or a .docx file.");
+  }
+  const bytes = await readInput(file, 2e6);
+  const word = extension === ".docx" ? openDocx(bytes) : null;
+  return { extension, bytes, word, text: word ? word.text : decoder2.decode(bytes) };
+}
+function cleanLayerA(draft) {
+  if (!draft.word) {
+    const result2 = layerA(draft.text);
+    return { output: result2.cleanedText, changed: result2.cleanedText !== draft.text, removedInvisibleCount: result2.removedInvisibleCount };
+  }
+  const result = cleanDocx(draft.word, {}, wordSerializer, wordTimestamp, layerA);
+  const changed = openDocx(result.bytes).text !== draft.text;
+  return { output: changed ? result.bytes : draft.bytes, changed, removedInvisibleCount: result.removedInvisibleCount };
+}
+async function stylometryCommand(command, args) {
+  const [first, last] = args;
+  const comparing = command === "--compare";
+  if (!first || comparing && (!last || first === "-" || last === "-")) throw new Error("Expected draft input. Run with --help.");
+  const { register, mode, zhVariant, prompt } = auditOptions(args.slice(comparing ? 2 : 1));
+  if (prompt) throw new Error("Prompt and voice-sample options are only available with audit.");
+  const before = await readDraft(first, !comparing);
+  const settings = { register, mode, zhVariant };
+  const measure = (draft) => measureStylometry(draft.text, register, { mode, zhVariant });
+  if (!comparing) {
+    console.log(JSON.stringify({ ...measure(before), settings }));
+    return;
+  }
+  const after = await readDraft(last);
+  const beforeMetrics = measure(before), afterMetrics = measure(after);
+  const beforeClean = !cleanLayerA(before).changed, afterClean = !cleanLayerA(after).changed;
+  console.log(JSON.stringify({
+    ...stylometryDelta(beforeMetrics, afterMetrics),
+    settings,
+    before: beforeMetrics,
+    after: afterMetrics,
+    layerA: { beforeClean, afterClean, status: afterClean ? "clean" : "needs_cleanup" },
+    note: gaugeNote + " Compare the final draft directly with the source to verify facts, quotations, and voice."
+  }));
+  if (!afterClean) process.exitCode = 1;
+}
 function output(path, bytes) {
   writeFileSync(path, bytes, { flag: "wx" });
 }
@@ -11285,8 +11503,8 @@ async function localVoiceCard(args) {
     else throw new Error("Invalid voice-card option. Run with --help.");
   }
   if (files.length < 1 || files.length > MAX_VOICE_SAMPLES) throw new Error("Expected 1–5 local writing files.");
-  const decoder2 = new TextDecoder("utf-8", { fatal: true });
-  const samples = await Promise.all(files.map(async (file) => decoder2.decode(await readInput(file, 4 * MAX_SAMPLE_LENGTH))));
+  const decoder3 = new TextDecoder("utf-8", { fatal: true });
+  const samples = await Promise.all(files.map(async (file) => decoder3.decode(await readInput(file, 4 * MAX_SAMPLE_LENGTH))));
   console.log(JSON.stringify(extractVoiceCard(samples, locale, extraBans)));
 }
 async function run([command, ...args]) {
@@ -11295,6 +11513,19 @@ async function run([command, ...args]) {
     return;
   }
   if (command === "voice-card") return localVoiceCard(args);
+  if (command === "--stylometry" || command === "--compare") return stylometryCommand(command, args);
+  if (command === "layer-a" && args.length === 2) {
+    const [file, destination] = args;
+    const draft = await readDraft(file);
+    if (extname(destination).toLowerCase() !== draft.extension) throw new Error("Keep the original file extension.");
+    const result = cleanLayerA(draft);
+    if (result.changed && draft.word && Object.keys(draft.word.files).some((name) => name.startsWith("_xmlsignatures/"))) {
+      throw new Error("Layer A would invalidate the Word document signature.");
+    }
+    output(destination, result.output);
+    console.log(JSON.stringify({ changed: result.changed, removedInvisibleCount: result.removedInvisibleCount }));
+    return;
+  }
   if (command === "image-strip" && args.length === 3) {
     const [mode, file, destination] = args;
     if (!["ai-c2pa", "gps", "all"].includes(mode)) throw new Error("Unknown image strip mode.");
@@ -11310,38 +11541,24 @@ async function run([command, ...args]) {
   }
   if (command === "audit" && args.length >= 1 || command === "clean" && args.length === 2) {
     const [file] = args;
-    const destination = command === "clean" ? args[1] : void 0;
-    const flags = auditOptions(command === "audit" ? args.slice(1) : []);
-    const ext = extname(file).toLowerCase();
-    if (!(command === "audit" && file === "-") && ![".md", ".txt", ".docx"].includes(ext)) {
-      throw new Error("Expected Markdown, UTF-8 text, or a .docx file.");
-    }
-    if (destination && extname(destination).toLowerCase() !== ext) throw new Error("Keep the original file extension.");
-    const bytes = await readInput(file, 2e6);
-    const decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    const voiceSample = flags.voiceFile ? decoder2.decode(await readInput(flags.voiceFile, 4 * MAX_VOICE_SAMPLE_LENGTH)) : void 0;
-    if (voiceSample && voiceSample.length > MAX_VOICE_SAMPLE_LENGTH) throw new Error("Voice sample exceeds the local text limit.");
-    const options = { rewriteClichés: false };
-    if (ext === ".docx") {
-      const document = openDocx(bytes);
-      if (command === "audit") {
-        printAudit(document.text, flags, voiceSample);
-      } else {
-        const serializer = new import_xmldom.XMLSerializer();
-        const adapter = {
-          serializeToString: (node) => serializer.serializeToString(node)
-        };
-        const { bytes: cleaned, ...report } = cleanDocx(document, options, adapter, new Date(2020, 0, 1));
-        output(destination, cleaned);
-        console.log(JSON.stringify(report));
-      }
+    const draft = await readDraft(file, command === "audit");
+    if (command === "audit") {
+      const flags = auditOptions(args.slice(1));
+      if (flags.prompt && cleanLayerA(draft).changed) throw new Error("Run Layer A first. Use layer-a to prepare a local derivative for the editorial prompt.");
+      const voiceSample = flags.voiceFile ? decoder2.decode(await readInput(flags.voiceFile, 4 * MAX_VOICE_SAMPLE_LENGTH)) : void 0;
+      if (voiceSample && voiceSample.length > MAX_VOICE_SAMPLE_LENGTH) throw new Error("Voice sample exceeds the local text limit.");
+      printAudit(draft.text, flags, voiceSample);
       return;
     }
-    const source = decoder2.decode(bytes);
-    if (command === "audit") {
-      printAudit(source, flags, voiceSample);
+    const destination = args[1];
+    if (extname(destination).toLowerCase() !== draft.extension) throw new Error("Keep the original file extension.");
+    if (draft.word) {
+      const options = { rewriteClichés: false };
+      const { bytes: cleaned, ...report } = cleanDocx(draft.word, options, wordSerializer, wordTimestamp);
+      output(destination, cleaned);
+      console.log(JSON.stringify(report));
     } else {
-      const { text, ...report } = clean(source, {
+      const { text, ...report } = clean(draft.text, {
         ...defaultOptions,
         plainText: false,
         markdown: false,

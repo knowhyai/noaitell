@@ -110,7 +110,8 @@ function artifactEdits(before: string, after: string) {
 }
 
 export function cleanDocx(input: ReturnType<typeof readDocx>, options: RewriteOptions = {},
-  serializer: Pick<XMLSerializer, 'serializeToString'> = new XMLSerializer(), zipMtime?: Date) {
+  serializer: Pick<XMLSerializer, 'serializeToString'> = new XMLSerializer(), zipMtime?: Date,
+  cleanGroup?: (source: string) => Pick<ReturnType<typeof rewriteAiTells>, 'cleanedText' | 'removedInvisibleCount' | 'replacements'>) {
   let removedInvisibleCount = 0;
   let replacementCount = 0;
   const files = { ...input.files };
@@ -121,7 +122,7 @@ export function cleanDocx(input: ReturnType<typeof readDocx>, options: RewriteOp
     const doc = part.doc.cloneNode(true) as XMLDocument;
     for (const group of textGroups(doc)) {
       const source = groupText(group);
-      const result = rewriteAiTells(source, { ...options, stripMarkdown: false });
+      const result = cleanGroup?.(source) ?? rewriteAiTells(source, { ...options, stripMarkdown: false });
       // Word stores visible line breaks and tabs as separate elements.
       const cleaned = cleanXmlText(result.cleanedText);
       resultText.push(cleaned);

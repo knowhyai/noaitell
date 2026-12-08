@@ -1,14 +1,13 @@
 ---
 name: noaitell
-description: "Audit English and Chinese drafts locally, prepare source-preserving edits for a publication venue, measure an author's voice, clean text or Word files, and inspect or scrub image metadata."
+description: "Audit English and Chinese drafts locally, prepare source-preserving edits for a publication venue, measure prose before and after editing, clean text or Word files, and inspect or scrub image metadata."
 ---
 
 # NoAITell
 
 Run the bundled script with Node.js 18 or newer. Drafts, samples and outputs
 stay in the authorized local environment. The installer downloads the skill
-once. The audit measures editorial cues and copy artifacts, with no claim
-about who wrote the text.
+once. The audit measures editorial cues and copy artifacts. Use it for editorial and document hygiene. It cannot determine authorship or help evade academic-integrity checks.
 
 ## Audit by venue
 
@@ -42,8 +41,7 @@ Review `audit.matches`, `preservedNotes` and `authorGaps` together. Offsets
 use zero-based UTF-16 units and UTF-8 bytes, with one-based line numbers.
 Word locations refer to text extracted from supported body, header and
 footer parts. A `coveredBy` cue shares its scoring interval with another cue.
-Use cadence statistics as observations. Compare scores on the same draft,
-register, mode and Chinese variant.
+Compare prose measures on the same draft, using the same register, mode and Chinese variant.
 
 Choose the relevant reference for the edit.
 
@@ -57,6 +55,12 @@ Choose the relevant reference for the edit.
 attributions, citations, terminology and original uncertainty. A claim
 qualified by “might” stays qualified. Preserve code blocks, inline code,
 URLs, tables and quotes verbatim.
+
+**Anti-Fake-Voice Guard.** Never invent first-person anecdotes such as “I have
+seen this,” imply personal experience the source does not contain, force
+contrarianism, perform candor, or adopt an artificial persona. Preserve
+deliberate rough edges and precise domain terminology. Ask the author for
+a real example when the article needs one.
 
 Keep purposeful metaphors, rhetorical questions, single inline lists,
 passive voice with an unknown or irrelevant actor, legitimate sequences and
@@ -74,8 +78,8 @@ revision to the source. Deep review uses three passes.
    and voice. Re-audit under the same settings.
 
 ```sh
-node "<skill_dir>/noaitell.mjs" audit draft.md --register postmortem --mode deep --prompt
-node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial --prompt --voice-sample own-writing.txt
+node "<skill_dir>/noaitell.mjs" audit draft-a.md --register postmortem --mode deep --prompt
+node "<skill_dir>/noaitell.mjs" audit draft-a.md --register editorial --prompt --voice-sample own-writing.txt
 node "<skill_dir>/noaitell.mjs" voice-card sample1.md sample2.md --locale auto
 ```
 
@@ -102,7 +106,36 @@ For release notes, check whether users need to change a setting or migrate.
 For postmortems, keep timestamps, time zones, unresolved hypotheses and
 follow-up owners together. List missing evidence as author questions.
 
-## Mechanical cleanup
+## Layer A → Layer B → Layer A again
+
+Run this sequence for every editorial rewrite. Keep the original and use new
+filenames at each stage. Markdown, UTF-8 text and Word drafts are supported.
+
+1. **Layer A.** Run deterministic cleanup on the source before any model edits.
+   The prompt command checks that the draft already passes this cleanup.
+2. **Layer B.** Edit the Layer A derivative under both preservation guards.
+   Save the revision as a separate local file.
+3. **Layer A again.** Run the same cleanup on the revision to catch newly
+   introduced English smart quotes, prose dashes and hidden Unicode. Review
+   the final diff against the original for facts, quotations and intent.
+   Cleanup preserves protected content and intentional regional typography.
+
+```sh
+node "<skill_dir>/noaitell.mjs" layer-a draft.md draft-a.md
+node "<skill_dir>/noaitell.mjs" audit draft-a.md --register editorial --prompt
+node "<skill_dir>/noaitell.mjs" layer-a draft-edited.md draft-final.md
+node "<skill_dir>/noaitell.mjs" --compare draft.md draft-final.md --register editorial
+```
+
+Use `--stylometry draft.md` for one offline JSON report. `--compare` shows
+both reports and after-minus-before changes. A final file needing Layer A
+sets `layerA.status` to `needs_cleanup` and exits with status 1.
+The gauge covers lexical diversity (30-word MATTR), sentence-length CV,
+cadence cues per 100 words, and a combined readability and cue score.
+Fewer than 30 words returns `insufficient_length` and null scores. There is
+no target score. The gauge describes prose. Verify the facts directly.
+
+## Standalone cleanup
 
 ### Write a reviewed derivative
 
