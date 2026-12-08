@@ -35,15 +35,15 @@ it('ships social cards, contact details, real static tool content and matching F
   for (const slug of ['about', 'contact', 'acceptable-use']) expect(footer).toContain(`href="/${slug}/"`);
   expect(footer).not.toMatch(/https:\/\/[^\"]*knowhy\.net/);
   expect(html).not.toContain('Local cleaner loading');
+  const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
   if(p.tool) {
    expect(html).toContain('id="static-editor"');
    expect(html).toContain('data-clarity-mask="true"');
-   const schemas = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].map(m => JSON.parse(m[1]));
    expect(schemas.some(s => s['@type'] === 'SoftwareApplication')).toBe(true);
   }
   if(p.faqs?.length) {
-   const schema=JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)![1]);
-   expect(schema['@type']).toBe('FAQPage');
+   const schema = schemas.find(s => s['@type'] === 'FAQPage');
+   expect(schema).toBeDefined();
    expect(schema.mainEntity.map(q=>({question:q.name,answer:q.acceptedAnswer.text}))).toEqual(p.faqs.map(({question,answer})=>({question,answer})));
    expect(html.match(/<details class="faq-card">/g)).toHaveLength(p.faqs.length);
    expect(html).not.toContain('<details class="faq-card" open');
