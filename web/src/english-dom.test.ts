@@ -3,12 +3,13 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { analyze, rules } from './engine';
 import { examples } from './examples';
 import { englishFinding, findingCopy } from './finding-copy';
+import { QUOTA_KEY, usedToday } from './quota';
 
 let dom: JSDOM;
 afterEach(() => { dom?.window.close(); vi.unstubAllGlobals(); });
-async function mount() {
+async function mount(flagship = false) {
   vi.resetModules();
-  dom = new JSDOM('<div id="app"></div>', { url: 'https://noaitell.com/' });
+  dom = new JSDOM(`<div id="app"${flagship ? ' data-workbench="flagship"' : ''}></div>`, { url: 'https://noaitell.com/' });
   const win = dom.window;
   for (const [name, value] of Object.entries({ window: win, document: win.document, localStorage: win.localStorage, navigator: win.navigator, location: win.location })) vi.stubGlobal(name, value);
   win.HTMLElement.prototype.scrollIntoView = () => {};
@@ -31,6 +32,25 @@ function assertEnglishUI(doc: Document) {
     for (const name of ['title', 'aria-label', 'data-xray-detail', 'placeholder']) expect(el.getAttribute(name) ?? '').not.toMatch(han);
   });
 }
+
+it('opens the Proof Desk with real X-Ray findings and spends quota only on explicit cleaning', async () => {
+  const doc = await mount(true);
+  const store = dom.window.localStorage;
+  const click = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!.click();
+  expect(doc.querySelector('[data-tab="xray"]')?.getAttribute('aria-pressed')).toBe('true');
+  expect(doc.querySelectorAll('#xray-output .tell-mark.invisible')).toHaveLength(2);
+  expect(doc.querySelector('.tell-score strong')?.textContent).toMatch(/^\d+ \/ 100$/);
+  expect(store.getItem(QUOTA_KEY)).toBeNull();
+  assertEnglishUI(doc);
+  click('#clear');
+  expect((doc.querySelector('#editor') as HTMLTextAreaElement).value).toBe('');
+  expect(doc.activeElement?.id).toBe('editor');
+  click('[data-example="chatgpt-blog"]');
+  expect(store.getItem(QUOTA_KEY)).toBeNull();
+  click('#clean-rewrite');
+  expect(doc.querySelectorAll('.tell-diff section')).toHaveLength(2);
+  expect(usedToday(store)).toBe(1);
+});
 
 it.each(examples)('$id: runs example → X-Ray → findings → clean with English UI and verbatim source', async example => {
   const doc = await mount();

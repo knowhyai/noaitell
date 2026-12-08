@@ -70,7 +70,6 @@ body.flagship-page, body:has(.skill-install) {
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  margin-bottom: 0.65rem;
   font-size: 0.875rem;
   font-weight: 600;
 }
@@ -91,8 +90,7 @@ body.flagship-page, body:has(.skill-install) {
   align-content: center;
   cursor: pointer;
 }
-.voice-panel summary span, #voice-help, .voice-panel dt { color: var(--muted); }
-.voice-panel summary span { font-size: 0.8125rem; }
+#voice-help, .voice-panel dt { color: var(--muted); }
 .voice-panel textarea {
   display: block;
   width: 100%;

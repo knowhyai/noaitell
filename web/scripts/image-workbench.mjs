@@ -27,7 +27,7 @@ export function imageMarkup(slug) {
         <div><h2 id="image-ingest-title">Drop ${png ? 'PNG files' : 'images'} here</h2>
         <p>${png ? 'PNG' : 'PNG, JPEG and WebP'} · Up to 20 files, 50 MB each</p></div>
         <button type="button" class="primary" data-browse>Choose ${png ? 'PNG files' : 'images'}</button>
-        <input data-image-files type="file" multiple accept="${png ? '.png,image/png' : '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp'}" hidden>
+        <input data-image-files type="file" aria-label="Select image files" multiple accept="${png ? '.png,image/png' : '.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp'}" hidden>
       </div>
       <div class="image-examples">
         <span>Try a synthetic demo</span>

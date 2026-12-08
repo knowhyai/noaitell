@@ -172,11 +172,13 @@ function reviewedHtml(html: string) {
 
 it('keeps the reviewed Live-payment HTML byte-for-byte outside the approved edits', async () => {
   const { createHash } = await import('node:crypto');
+  // R9 changes only Vite's site JS/CSS filenames on these built pages.
+  // The source HTML and compiled site JS retain their original digests below.
   const baseline = {
-    pricing: '6777bfa7ce36c45fdf02c90c48ab48db5a3a8711578a82a431f6c02b785d38b2',
-    refund: 'c8b0ae45f6ada2555e1a5a668af5391e6f663c308127dba95e3d41c8ff5d5fca',
-    terms: '5f4b732add1be2ff0db8fc864ce2466b5918a8c4f9bf1ee58301fcc91289a2aa',
-    privacy: 'f4a7bd134bac1ee605c0c77be198c31a53ef5625f5de89dd91335c948176ccce',
+    pricing: '8209a0ad2b69954d8c793e07ee481deb7da214e6b08238fb6791d699c35ea8a0',
+    refund: 'd544c52273f3860a8ce729f6707fc94e3b289e976ac7afd40bb3b05c0ccefe70',
+    terms: '75d66e1dd756d0444b9bffe2625bd17bcaa454a057b685f84746f8afff5301da',
+    privacy: '280e31df6611d2f779de3494475ea4fdeb9a807de11fc7cfe256e57773d7a966',
   };
   for (const [slug, digest] of Object.entries(baseline)) {
     expect(createHash('sha256').update(reviewedHtml(built(slug))).digest('hex'), slug).toBe(digest);
