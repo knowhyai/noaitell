@@ -18,8 +18,8 @@ export function styleGuideMarkup(open: boolean, rules: StyleRule[], message: str
         <button class="primary" type="submit">Add rule</button></form>
       ${rules.length ? `<ul class="style-rules">${rules.map(({ find, replace }, i) => `<li><span>${esc(find)} <span aria-hidden="true">→</span> <strong>${replace === '' ? 'Remove phrase' : esc(replace ?? 'Flag for review')}</strong></span><button type="button" data-style-remove="${i}" aria-label="Remove rule for ${esc(find)}">Remove</button></li>`).join('')}</ul>` : ''}
       <div class="style-tools">
-        ${stylePacks.map(({ name }, i) => `<button type="button" data-style-pack="${i}">${esc(name)}</button>`).join('')}
-        <input type="file" accept=".json,application/json" data-style-import hidden>
+        ${stylePacks.map(({ name }, i) => `<button type="button" data-style-pack="${i}">${esc(name === '中文职场去黑话' ? 'Plain Chinese for the Workplace' : name)}</button>`).join('')}
+        <input type="file" accept=".json,application/json" aria-label="Select a style guide JSON file" data-style-import hidden>
         <button type="button" data-style-pick>Import JSON</button><button type="button" data-style-export>Export JSON</button>
       </div>
       <p role="status" data-style-status>${esc(message)}</p>

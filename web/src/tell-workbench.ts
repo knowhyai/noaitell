@@ -8,15 +8,15 @@ import type { auditAiTells, Tell } from './lib/ai-tell-engine';
 
 export const auditSamples = [
   {
-    id: 'chatgpt-blog', label: 'ChatGPT blog post', title: 'ChatGPT blog post with heavy AI tells',
-    text: '### A smarter way to work\n\nIn today’s fast-paced world, teams must delve into the rich tapestry of tools that promise to save time. It’s worth noting that “more automation” isn’t always the answer.\n\nIt’s not just about moving faster\u200B — it’s about making room for better decisions. A pivotal first step: choose one repetitive task and measure how long it takes.\n\n**Start small:** Try a shared checklist before you overhaul the entire process. The change can be a game-changer — especially during a busy week. [1]',
+    id: 'chatgpt-blog', label: 'ChatGPT Blog', title: 'A sample blog draft with stock phrases, dashes and hidden characters',
+    text: 'A shorter Monday handoff\n\nIn today’s fast-paced world, teams must delve into new ways of working\u200B — even on Mondays. It is important to note that our support team used to spend 40 minutes on handoff.\n\nThe new checklist took just ten minutes on Monday\u2060 — a game-changer for the four people on call. The next step is simple — ask the evening shift to try it, too.',
   },
   {
-    id: 'claude-linkedin', label: 'Claude LinkedIn draft', title: 'Claude LinkedIn or email draft',
+    id: 'claude-linkedin', label: 'Claude LinkedIn', title: 'A sample LinkedIn draft with repeated structures and Markdown',
     text: 'Let’s unpack what changed this week. Here’s the catch: the team needed permission to work differently.\n\n- **Make time:** We cancelled one regular meeting.\n- **Share early:** We posted rough drafts on Monday.\n- **Ask directly:** We requested feedback by Wednesday.\n\nWhether you lead a team, review a draft, or start a project, feedback works best while the work is still easy to change.',
   },
   {
-    id: 'chinese-draft', label: '中文公众号 / 汇报', title: '中文 AI 公众号及汇报腔样稿',
+    id: 'chinese-draft', label: 'Chinese Editorial Sample', title: 'A sample Chinese editorial draft with stock phrases and hidden characters',
     text: '值得注意的是，本次试点不仅帮助团队缩短了沟通周期，更为基层协作持续赋能。我们以周报为抓手，深度剖析反馈数据，明确破局方向。\n\n具体来说，三支试点团队将每周会议从两场减为一场\u3000并将讨论纪要放进共享文档\u200B。总而言之，这套机制将全方位提升协作效率。',
   },
 ];
@@ -36,10 +36,10 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
   const suggestions = rhythm?.suggestions ?? [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
     <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>
-    <div class="tell-score-track" aria-hidden="true"><span style="width:${audit?.score ?? 0}%"></span></div>
+    <meter class="tell-score-track" min="0" max="100" value="${audit?.score ?? 0}" aria-label="AI Tell Score"${audit ? '' : ' aria-hidden="true"'}></meter>
     <div class="tell-metrics">${dimensions.map(([category, label, value, sub]) => `<div class="tell-metric"><i class="tell-dot ${category}" aria-hidden="true"></i><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${stats(value)}</b></div>`).join('')}</div>
     ${source !== undefined ? `<section class="naturalness"><h3>Naturalness diagnostics</h3><dl>
-      ${naturalness.map(item => `<div><dt title="${esc(audit?.language === 'zh' ? item.tipZh : item.tip)}">${item.label}${audit?.language === 'zh' ? ` <small lang="zh">${item.zh}</small>` : ''}</dt><dd>${stats(item.score)}</dd></div>`).join('')}
+      ${naturalness.map(item => `<div><dt title="${esc(item.tip)}">${item.label}</dt><dd>${stats(item.score)}</dd></div>`).join('')}
     </dl><p>Scale 0–100. Higher means fewer observed cues.</p></section>` : ''}
     ${source !== undefined ? `<div class="rhythm-diagnostics"><h3>Writing Rhythm Diagnostics</h3>
     ${suggestions.length ? `<ul>${suggestions.slice(0, 4).map(tip => `<li>${esc(tip)}</li>`).join('')}</ul>` :
@@ -48,9 +48,28 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
   </aside>`;
 }
 
-const priority: Record<Tell['category'], number> = { custom: -1, invisible: 0, punctuation: 2, vocabulary: 2, transition: 2, chinese: 2, structural: 1 };
+const priority: Record<Tell['category'], number> = { custom: -1, invisible: 0, punctuation: 1, structural: 2, vocabulary: 3, transition: 3, chinese: 3 };
 const PREVIEW_LIMIT = 1500;
 const CHAR_LIMIT = 24_000;
+
+// The browser UI is English. Keep the original match and replacements for editing.
+const chineseTellCopy: Record<string, Pick<Tell, 'label' | 'reason' | 'suggestion'>> = {
+  'lexical-chinese': { label: 'Stock phrase', reason: 'This phrase can obscure the action or result.', suggestion: 'Name who did what, what changed, or what the reader needs to know.' },
+  'zh-contrast': { label: 'Rhetorical reversal', reason: 'A paired reversal can bury the main claim.', suggestion: 'Lead with the claim. Keep the contrast when it corrects a misconception.' },
+  'zh-escalation': { label: 'Repeated escalation', reason: 'Repeated “not only … but also” constructions can make paragraphs sound alike.', suggestion: 'State both facts directly and explain their relationship where needed.' },
+  'zh-steps': { label: 'Formulaic steps', reason: 'Turning a claim into steps can obscure how the actions relate.', suggestion: 'Name each action and dependency. Use steps when order matters.' },
+  'zh-essence': { label: 'Unsupported emphasis', reason: 'Calling something fundamental leaves the underlying cause unexplained.', suggestion: 'Name the cause or mechanism and cite details already in the draft.' },
+  'zh-engagement': { label: 'Generic invitation to respond', reason: 'A stock invitation can dilute the actual question for readers.', suggestion: 'Ask a specific question when you need a response.' },
+  'zh-four-character-stack': { label: 'Abstract phrase sequence', reason: 'A run of abstract expressions can hide the actions and results.', suggestion: 'Name an action, owner, or result supported by the draft.' },
+  'zh-dense-dashes': { label: 'Dense em dashes', reason: 'Several dashes interrupt the same short passage.', suggestion: 'Keep the pauses that help readers follow the sentence.' },
+  'zh-false-agency': { label: 'Unclear actor', reason: 'An abstract subject conceals who performs the action.', suggestion: 'Name the actor and use a specific verb.' },
+  'zh-nominalization': { label: 'Nominalization', reason: 'An abstract noun lengthens an action that can be stated directly.', suggestion: 'State what someone needs to assess, analyze, improve, or implement.' },
+};
+function tellCopy(tell: Tell) {
+  return chineseTellCopy[tell.ruleId ?? ''] ?? (tell.label === '中文破折号'
+    ? { label: 'Chinese em dash', reason: 'Repeated dashes interrupt this passage.', suggestion: 'Keep the pauses that help readers follow the sentence.' }
+    : tell);
+}
 
 export function annotatedText(text: string, matches: readonly Tell[], accepts: (tell: Tell) => boolean = () => true) {
   const visible = matches.map((tell, id) => ({ tell, id })).filter(({ tell }) => accepts(tell));
@@ -76,8 +95,9 @@ export function annotatedText(text: string, matches: readonly Tell[], accepts: (
     if (active.size && at > pos) {
       const ids = [...active].sort((a, b) => priority[matches[a].category] - priority[matches[b].category]);
       const tell = matches[ids[0]];
-      const label = tell.codePoint ? `[${tell.label} ${tell.codePoint}]` : raw;
-      html += `<button type="button" class="tell-mark ${tell.category}" data-tell="${ids.join(',')}"${tell.ruleId ? ` data-rule="${esc(tell.ruleId)}"` : ''} aria-label="${esc(tell.codePoint ? label : `${tell.label}: ${text.slice(pos, at)}`)}">${label}</button>`;
+      const copy = tellCopy(tell);
+      const label = tell.codePoint ? `[${copy.label} ${tell.codePoint}]` : raw;
+      html += `<button type="button" class="tell-mark ${tell.category}" data-tell="${ids.join(',')}"${tell.ruleId ? ` data-rule="${esc(tell.ruleId)}"` : ''} aria-label="${esc(tell.codePoint ? label : `${copy.label}: ${text.slice(pos, at)}`)}">${label}</button>`;
     } else html += raw;
     edges.leave.forEach(id => active.delete(id));
     edges.enter.forEach(id => active.add(id));
@@ -103,6 +123,7 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
     actions.clear();
     detail.innerHTML = (mark.dataset.tell ?? '').split(',').map(Number).map(id => {
       const tell = matches[id];
+      const copy = tellCopy(tell);
       const choices = source !== undefined ? replacementChoices(tell) :
         tell.replacement === undefined ? [] : [tell.replacement];
       const pills = choices.map((choice, index) => {
@@ -111,8 +132,8 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
           choice === ' ' ? 'Use ordinary space' : /^\n+$/.test(choice) ? 'Normalize line break' : `Use ${esc(choice)}`;
         return `<button type="button" data-tell-replace="${id}" data-choice="${index}">${label}</button>`;
       });
-      return `<div><strong>${esc(tell.label)}</strong> ${tell.category === 'custom' ? '<span class="custom-badge">Custom</span> ' : tell.category === 'structural' ? '<span class="tell-kind structural">Structural shell</span> ' : ['vocabulary', 'transition', 'chinese'].includes(tell.category) ? '<span class="tell-kind vocabulary">Lexical</span> ' : ''}<span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
-        <p>${esc(tell.reason)} ${esc(source === undefined || !pills.length ? tell.suggestion : '')}</p>
+      return `<div><strong>${esc(copy.label)}</strong> ${tell.category === 'custom' ? '<span class="custom-badge">Custom</span> ' : tell.category === 'structural' ? '<span class="tell-kind structural">Structural shell</span> ' : ['vocabulary', 'transition', 'chinese'].includes(tell.category) ? '<span class="tell-kind vocabulary">Lexical</span> ' : ''}<span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
+        <p>${esc(copy.reason)} ${esc(source === undefined || !pills.length ? copy.suggestion : '')}</p>
         ${pills.length ? `<div class="replacement-pills">${pills.join('')}</div>` : ''}</div>`;
     }).join('');
   };
@@ -151,8 +172,8 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
 
 export const tellDetailHint = 'Hover, focus, or select a highlight to see its editing cue.';
 export const tellLegend = `<div class="tell-legend" aria-label="Highlight key">
-  <span><i class="tell-dot invisible"></i>Invisible</span><span><i class="tell-dot vocabulary"></i>Lexical</span>
-  <span><i class="tell-dot punctuation"></i>Punctuation</span><span><i class="tell-dot structural"></i>Structural shell</span>
+  <span><i class="tell-dot vocabulary" aria-hidden="true"></i>AI clichés</span><span><i class="tell-dot structural" aria-hidden="true"></i>Sentence patterns</span>
+  <span><i class="tell-dot invisible" aria-hidden="true"></i>Invisible chars</span><span><i class="tell-dot punctuation" aria-hidden="true"></i>Dashes &amp; punctuation</span>
 </div>`;
 
 export function sideBySide(before: string, after: string) {
