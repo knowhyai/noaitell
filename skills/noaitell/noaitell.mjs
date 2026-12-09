@@ -680,7 +680,7 @@ var require_dom = __commonJS({
       }
       return [namespace, prefix, localName];
     }
-    function copy(src, dest) {
+    function copy2(src, dest) {
       for (var p in src) {
         if (hasOwn(src, p)) {
           dest[p] = src[p];
@@ -694,7 +694,7 @@ var require_dom = __commonJS({
         };
         t.prototype = Super.prototype;
         t = new t();
-        copy(pt, t);
+        copy2(pt, t);
         Class.prototype = pt = t;
       }
       if (pt.constructor != Class) {
@@ -858,7 +858,7 @@ var require_dom = __commonJS({
             }
           }
         }
-        copy(ls, list);
+        copy2(ls, list);
         list._inc = inc;
       }
     }
@@ -1863,10 +1863,10 @@ var require_dom = __commonJS({
     function _xmlEncoder(c) {
       return c == "<" && "&lt;" || c == ">" && "&gt;" || c == "&" && "&amp;" || c == '"' && "&quot;" || "&#" + c.charCodeAt() + ";";
     }
-    copy(NodeType, Node);
-    copy(NodeType, Node.prototype);
-    copy(DocumentPosition, Node);
-    copy(DocumentPosition, Node.prototype);
+    copy2(NodeType, Node);
+    copy2(NodeType, Node.prototype);
+    copy2(DocumentPosition, Node);
+    copy2(DocumentPosition, Node.prototype);
     function _visitNode(node, callback) {
       walkDOM(node, null, {
         enter: function(n) {
@@ -6504,6 +6504,109 @@ var require_lib = __commonJS({
   }
 });
 
+// ../web/src/engine/language.ts
+var languages = ["en", "zh", "ja", "es", "fr", "de"];
+var languageOptions = ["auto", ...languages];
+var isLanguageOption = (value) => languageOptions.some((option) => option === value);
+var stopwords = {
+  en: "the and is are of to in it for with this that from have you we they will was were should can would but not on at our their an by",
+  es: "el los las un una unos unas de del en es que se por para con como pero más también este esta estos estas hay son sus al hemos entre sobre hasta desde aquí hoy resumen",
+  fr: "le la les un une des du de en et est sont pour avec que qui dans sur par pas ne nous vous ce ces cette aux au il elle on mais aussi plus notre leur comme puis chez dont",
+  de: "der die das den dem des ein eine einer einem und ist sind mit für von zu auf im aus auch aber dass sich wir ihr sie ich nicht nur bei zum zur über durch nach als noch kann"
+};
+var dictionaries = Object.fromEntries(Object.entries(stopwords).map(([language, words]) => [language, new Set(words.split(" "))]));
+var distinctive = {
+  en: /^(?:the|and|with|their|would|should|have|from|was|were|are|this)$/u,
+  es: /^(?:también|más|pero|nuestro|nuestra|aunque|hoy|cada|porque|hemos|del|los|las|una|sino|cabe|destacar|día|conclusión|resumen|actual)$/u,
+  fr: /^(?:les|une|nous|vous|chez|dont|sont|cette|dans|aussi|mais|avec|essentiel|évolution|résumé|joue|rôle)$/u,
+  de: /^(?:der|die|das|und|für|nicht|sich|auch|darüber|hinaus|zweifellos|heutigen|wichtig|eine|beachten|zusammenfassend|lässt)$/u
+};
+function detectLanguage(text) {
+  const prose = text.replace(/```[^]*?```|~~~[^]*?~~~|`[^`\r\n]*`|(?:https?:\/\/|www\.)[^\s<>`。！？；，]+/gu, " ").normalize("NFC");
+  const kana = prose.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length ?? 0;
+  const han3 = prose.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0;
+  const latin = prose.match(new RegExp("\\p{Script=Latin}", "gu"))?.length ?? 0;
+  if (kana && (kana + han3) * 2 >= latin && (kana >= 2 || kana + han3 >= 2 || !latin)) return "ja";
+  if (han3 && han3 * 2 >= latin) return "zh";
+  const scores = { en: 0, es: /[¿¡]/u.test(prose) ? 3 : 0, fr: 0, de: 0 };
+  for (const word of new Set(prose.toLowerCase().match(new RegExp("\\p{Script=Latin}+", "gu")))) {
+    for (const language of ["en", "es", "fr", "de"]) {
+      if (dictionaries[language].has(word)) scores[language]++;
+      if (distinctive[language].test(word)) scores[language] += 2;
+    }
+    if (/[ñ]/u.test(word)) scores.es += 3;
+    else if (/[áíóú]/u.test(word)) scores.es++;
+    if (/[àâêèëîïôùûÿœç]/u.test(word)) scores.fr += 2;
+    if (/[äöüß]/u.test(word)) scores.de += 2;
+  }
+  return ["es", "fr", "de"].reduce((best, language) => scores[language] >= 3 && scores[language] > scores[best] ? language : best, "en");
+}
+
+// ../web/src/lib/cleanup-goal.ts
+var contentTypes = ["email", "essay", "blog", "wechat", "code-pr", "image-metadata"];
+var cleanupIntensities = ["hard", "balanced", "deep"];
+var languageLabels = {
+  auto: "Auto",
+  en: "EN",
+  zh: "中文",
+  ja: "日本語",
+  es: "ES",
+  fr: "FR",
+  de: "DE"
+};
+var contentLabels = {
+  email: "Email",
+  essay: "Essay",
+  blog: "Blog",
+  wechat: "Chinese WeChat post",
+  "code-pr": "Code PR",
+  "image-metadata": "Image metadata"
+};
+var intensityLabels = {
+  hard: "Hard tells only",
+  balanced: "Balanced",
+  deep: "Deep naturalize"
+};
+var registersByContent = {
+  email: "general",
+  essay: "editorial",
+  blog: "editorial",
+  wechat: "social",
+  "code-pr": "technical",
+  "image-metadata": "general"
+};
+function clarifyCleanupGoal(input = {}) {
+  const contentType = input.contentType ?? "blog";
+  const defaultLanguage = contentType === "wechat" ? "zh" : "auto";
+  const defaultIntensity = contentType === "code-pr" || contentType === "image-metadata" ? "hard" : "balanced";
+  const language = input.language ?? defaultLanguage;
+  const intensity = input.intensity ?? defaultIntensity;
+  const register = registersByContent[contentType];
+  const questions = [
+    { field: "contentType", question: "What are you cleaning up?", default: "blog", choices: contentTypes.map((value) => ({ value, label: contentLabels[value] })) },
+    { field: "language", question: "What language is it written in?", default: defaultLanguage, choices: languageOptions.map((value) => ({ value, label: languageLabels[value] })) },
+    { field: "intensity", question: "How much editing do you want?", default: defaultIntensity, choices: cleanupIntensities.map((value) => ({ value, label: intensityLabels[value] })) }
+  ];
+  const route = contentType === "image-metadata" ? {
+    tool: "image-inspect",
+    arguments: {},
+    input: "local image",
+    href: "/remove-ai-metadata/",
+    command: "node noaitell.mjs image-inspect <image>"
+  } : {
+    tool: intensity === "deep" ? "build_editorial_prompt" : contentType === "code-pr" && intensity === "hard" ? "audit_multilingual_text" : "rewrite_ai_tells",
+    arguments: { language, register, ...intensity === "deep" ? { mode: "deep" } : { intensity } },
+    input: "text",
+    href: "/"
+  };
+  return {
+    questions,
+    settings: { contentType, language, intensity, register },
+    route,
+    missing: questions.filter(({ field }) => input[field] === void 0).map(({ field }) => field)
+  };
+}
+
 // src/local.ts
 var import_xmldom = __toESM(require_lib(), 1);
 import { openSync, fstatSync, readFileSync, closeSync, writeFileSync } from "node:fs";
@@ -6603,7 +6706,7 @@ function bareUrlRanges(text) {
 }
 
 // ../web/src/engine/segments.ts
-function detectLanguage(text) {
+function legacyLanguage(text) {
   const chinese2 = text.match(/[\u3400-\u9fff]/g)?.length || 0;
   const latin = text.match(new RegExp("\\p{Script=Latin}", "gu"))?.length || 0;
   return chinese2 > latin ? "zh" : "en";
@@ -6617,7 +6720,7 @@ function segment(text) {
   const push = (start, end, excluded = false, kind, codeStyle) => {
     if (end > start) {
       const value = text.slice(start, end);
-      parts.push({ start, end, text: value, language: detectLanguage(value), excluded, kind, codeStyle });
+      parts.push({ start, end, text: value, language: legacyLanguage(value), excluded, kind, codeStyle });
     }
   };
   while (match = opening.exec(text)) {
@@ -6663,7 +6766,7 @@ function sentences(text, offset) {
   let start = 0, next = 0;
   const push = (end) => {
     const value = text.slice(start, end);
-    if (value.trim()) result.push({ text: value, start: offset + start, language: detectLanguage(value) });
+    if (value.trim()) result.push({ text: value, start: offset + start, language: legacyLanguage(value) });
     start = end;
   };
   for (let i = 0; i < text.length; i++) {
@@ -7489,6 +7592,226 @@ function rewriteAlternatives(phrase) {
   return rewrites[phrase.toLowerCase().replaceAll("’", "'").replace(/[ \t]+/g, " ")] ?? [];
 }
 
+// ../web/src/lib/native-rules.ts
+var zhOpenings = [
+  ["在这个快速发展的时代", "删掉时代背景，直接写发生了什么。", ""],
+  ["在這個快速發展的時代", "刪掉時代背景，直接寫發生了什麼。", ""],
+  ["扮演着至关重要的角色", "写清它具体影响了什么。", "很重要"],
+  ["扮演著至關重要的角色", "寫清它具體影響了什麼。", "很重要"],
+  ["让我们一起深入探讨", "直接提出要讨论的问题。", "我们来看看"],
+  ["讓我們一起深入探討", "直接提出要討論的問題。", "我們來看看"],
+  ["不容忽视的是", "直接写出需要留意的问题。", ""],
+  ["归根结底", "把真正起作用的原因写出来。", ""],
+  ["换言之", "两句意思相同就留一句；确需解释时可以说“也就是说”。", "也就是说"],
+  ["值得注意的是", "直接告诉读者需要留意什么。", ""],
+  ["总而言之", "用一个具体结果收尾，省掉引导语。", ""],
+  ["综上所述", "直接交代结论。", ""],
+  ["显而易见", "把读者看得见的依据写出来。", ""],
+  ["顯而易見", "把讀者看得見的依據寫出來。", ""],
+  ["換言之", "兩句意思相同就留一句；確需解釋時可用「也就是說」。", "也就是說"],
+  ["不容忽視的是", "直接寫出需要留意的問題。", ""],
+  ["歸根結底", "把真正起作用的原因寫出來。", ""],
+  ["總而言之", "直接交代具體結果。", ""],
+  ["綜上所述", "直接交代結論。", ""]
+];
+var zhBuzzwords = [
+  ["赋能", "写清给谁提供了什么帮助。", "帮助"],
+  ["賦能", "寫清給誰提供了什麼幫助。", "幫助"],
+  ["抓手", "直接写靠哪项措施推进。"],
+  ["闭环", "写出谁负责跟进、以什么作为完成标准。"],
+  ["閉環", "寫出誰負責跟進、以什麼作為完成標準。"],
+  ["底层逻辑", "直接解释原因或实际运行方式。"],
+  ["底層邏輯", "直接解釋原因或實際運作方式。"],
+  ["降本增效", "说清是哪项成本降低、哪一步省了时间。"],
+  ["全方位", "列出实际覆盖的范围。"],
+  ["深度剖析", "用“分析”，再交代分析了什么。", "分析"],
+  ["重塑格局", "指出哪一项关系或做法变了。"],
+  ["生态体系", "点名参与的人、团队或系统。"],
+  ["生態體系", "點名參與的人、團隊或系統。"],
+  ["多维度", "直接列出比较的几个方面。"],
+  ["多維度", "直接列出比較的幾個面向。"]
+];
+var exemptTechnicalChinese = /^(?:抓手|闭环|閉環|底层逻辑|底層邏輯|生态体系|生態體系|多维度|多維度)$/u;
+var phrasePacks = {
+  ja: [
+    ["と言えるでしょう", "根拠を示し、断定できる範囲で言い切りましょう。", "と言えます"],
+    ["重要な役割を果たしています", "具体的に何を支えているのかを書きましょう。"],
+    ["さらに、", "つながりが明らかなら、接続語を省きましょう。", ""],
+    ["一方で、", "何が対照的なのかを示しましょう。", "対して、"],
+    ["結論として", "結論から書き始めましょう。", ""],
+    ["急速に変化する現代において", "何がどう変わったのか、具体例から始めましょう。", ""],
+    ["多角的な視点から", "どの視点で見るのかを具体的に示しましょう。"],
+    ["不可欠な存在", "何に欠かせないのかを明記しましょう。"],
+    ["まとめると", "読み手に持ち帰ってほしい要点を直接書きましょう。", ""]
+  ],
+  es: [
+    ["en el mundo actual", "Abre con el cambio concreto que afecta al lector.", ""],
+    ["cabe destacar", "Expón el hecho y explica por qué importa.", "conviene señalar"],
+    ["sin lugar a dudas", "Da la evidencia o ajusta el grado de certeza.", ""],
+    ["desempeña un papel crucial", "Di qué función cumple y para quién.", "es importante"],
+    ["en resumen", "Da el resultado directamente.", ""],
+    ["en conclusión", "Cierra con una consecuencia concreta.", ""],
+    ["hoy en día", "Si el momento importa, precisa desde cuándo.", "hoy"],
+    ["más allá de", "Aclara qué añade el segundo punto al primero."]
+  ],
+  fr: [
+    ["dans un monde en constante évolution", "Commencez par le changement concret qui concerne le lecteur.", ""],
+    ["il est essentiel de noter", "Énoncez le fait et expliquez son importance."],
+    ["force est de constater", "Présentez le constat et sa preuve.", "on constate"],
+    ["joue un rôle crucial", "Précisez l’action ou l’effet observé.", "compte"],
+    ["en conclusion", "Terminez sur une conséquence concrète.", ""],
+    ["en résumé", "Formulez directement le résultat.", ""],
+    ["véritable levier", "Nommez le moyen employé et son effet."]
+  ],
+  de: [
+    ["in der heutigen schnelllebigen Zeit", "Beginnen Sie mit der konkreten Veränderung.", ""],
+    ["darüber hinaus", "Zeigen Sie den Zusammenhang oder beginnen Sie direkt mit dem nächsten Punkt.", "außerdem"],
+    ["zusammenfassend lässt sich sagen", "Nennen Sie direkt das Ergebnis.", ""],
+    ["eine entscheidende Rolle spielen", "Erklären Sie, was genau davon abhängt.", "wichtig sein"],
+    ["es ist wichtig zu beachten", "Nennen Sie den Hinweis und erklären Sie, warum er gilt."],
+    ["zweifellos", "Belegen Sie die Aussage oder formulieren Sie vorsichtiger.", ""]
+  ]
+};
+var copy = {
+  zh: { reason: "这处固定说法可能盖过正文里的具体信息。", rhythm: "句子长短很接近，读起来容易踩在同一个拍子上。", revise: "短句交代结论，下一句再补充原因或细节。" },
+  ja: { reason: "定型表現に頼ると、主張や根拠が伝わりにくくなります。", rhythm: "文の長さがそろい、単調に聞こえます。", revise: "結論は短く書き、理由や補足は次の文に分けましょう。" },
+  es: { reason: "La fórmula puede restar espacio al dato o al argumento.", rhythm: "Las frases tienen longitudes muy parecidas.", revise: "Pon la idea principal en una frase breve y desarrolla el motivo en la siguiente." },
+  fr: { reason: "La formule peut masquer le fait ou l’argument précis.", rhythm: "Les phrases ont des longueurs très proches.", revise: "Placez l’idée principale dans une phrase courte, puis développez-la." },
+  de: { reason: "Die Floskel kann vom konkreten Sachverhalt ablenken.", rhythm: "Die Sätze sind fast gleich lang.", revise: "Nennen Sie die Kernaussage kurz und führen Sie die Begründung im nächsten Satz aus." }
+};
+var nativeCopy = copy;
+function makePack(phrases, bounded) {
+  const entries = new Map(phrases.map(([source, ...entry]) => [source.toLowerCase(), { suggestion: entry[0], replacement: entry[1] }]));
+  const alternatives = [...entries.keys()].sort((a, b) => b.length - a.length).map((source) => source.replaceAll(" ", "[ \\t]+")).join("|");
+  const pattern = new RegExp(bounded ? `(?<![\\p{L}\\p{M}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{M}\\p{N}_])` : alternatives, "giu");
+  return { entries, pattern };
+}
+var packs = {
+  zh: makePack([...zhOpenings, ...zhBuzzwords], false),
+  ja: makePack(phrasePacks.ja, false),
+  es: makePack(phrasePacks.es, true),
+  fr: makePack(phrasePacks.fr, true),
+  de: makePack(phrasePacks.de, true)
+};
+var zhTerms = new Set(zhBuzzwords.map(([source]) => source));
+function nativeLexical(text, offset, language, technical) {
+  const { entries, pattern } = packs[language];
+  return [...text.matchAll(pattern)].flatMap((hit) => {
+    const key = hit[0].toLowerCase().replace(/[ \t]+/g, " ");
+    if (language === "zh" && technical && exemptTechnicalChinese.test(key)) return [];
+    const category = language === "zh" ? "chinese" : "vocabulary";
+    const ruleId = language === "zh" ? zhTerms.has(key) ? "native-zh-buzzword" : "native-zh-translationese" : `native-${language}-phrase`;
+    return [{
+      start: offset + hit.index,
+      end: offset + hit.index + hit[0].length,
+      category,
+      ruleId,
+      label: hit[0],
+      reason: copy[language].reason,
+      ...entries.get(key)
+    }];
+  });
+}
+var nativeStructures = [
+  {
+    id: "native-zh-paired",
+    weight: "structure",
+    priority: -1,
+    label: "重复递进句式",
+    reason: "相邻句子都用“不仅……而且……”来推同一层意思。",
+    suggestion: "把两件事分别写清楚，有因果关系就直接交代。"
+  },
+  {
+    id: "native-zh-ordered",
+    weight: "steps",
+    priority: -1,
+    label: "固定三段顺序",
+    reason: "“首先、其次、最后”让相邻的观点看起来像流程。",
+    suggestion: "操作确有顺序时保留；列观点时从每段的主张开始。"
+  },
+  {
+    id: "native-zh-bold",
+    weight: "cadence",
+    priority: -1,
+    label: "连续加粗的列表标签",
+    reason: "连续列表使用相同的加粗标签。",
+    suggestion: "从每项的实际行动写起，保留能帮读者定位的加粗。"
+  },
+  {
+    id: "native-zh-ngram",
+    weight: "cadence",
+    label: "短词组反复出现",
+    reason: "许多相同的两字或三字组合在正文里反复出现。",
+    suggestion: "核对是否在反复陈述同一观点；专有名词应保留。"
+  },
+  {
+    id: "native-ja-register",
+    weight: "structure",
+    label: "文体の混在",
+    reason: "同じ段落で敬体と常体の文末が混在しています。",
+    suggestion: "読み手に合わせて、この段落の文末を「です・ます」か「だ・である」にそろえましょう。"
+  },
+  {
+    id: "native-es-paired",
+    weight: "structure",
+    label: "Contraste prefabricado",
+    reason: "La fórmula «no solo…, sino también…» puede ocultar la relación entre las ideas.",
+    suggestion: "Expresa cada idea directamente o explica qué añade la segunda."
+  },
+  {
+    id: "native-fr-paired",
+    weight: "structure",
+    label: "Opposition toute faite",
+    reason: "La structure « non seulement…, mais aussi… » alourdit parfois le lien entre les idées.",
+    suggestion: "Énoncez les deux faits ou expliquez leur lien."
+  },
+  {
+    id: "native-de-paired",
+    weight: "structure",
+    label: "Formelhafte Gegenüberstellung",
+    reason: "„Nicht nur …, sondern auch …“ kann einen einfachen Zusammenhang unnötig verlängern.",
+    suggestion: "Nennen Sie beide Punkte direkt und erklären Sie bei Bedarf den Zusammenhang."
+  }
+];
+var paired = {
+  es: /(?<![\p{L}\p{M}])no solo\b[^.!?;\r\n]{2,100}?\bsino tambi[eé]n\b/giu,
+  fr: /(?<![\p{L}\p{M}])non seulement\b[^.!?;\r\n]{2,100}?\bmais aussi\b/giu,
+  de: /(?<![\p{L}\p{M}])nicht nur\b[^.!?;\r\n]{2,100}?\bsondern auch\b/giu
+};
+function nativeShape(text, offset, language, technical) {
+  const cues = [];
+  const add = (ruleId, index, length) => cues.push({ ruleId, start: offset + index, end: offset + index + length });
+  if (language === "zh") {
+    const pairs = [...text.matchAll(/不[仅僅][^。！？；\r\n]{1,80}?而且[^。！？；\r\n]{1,80}/gu)];
+    let previous = -2;
+    for (let i = 1; i < pairs.length; i++) {
+      const end = pairs[i - 1].index + pairs[i - 1][0].length;
+      if (i > previous + 1 && /^[。！？；，、 \t\r\n]{0,4}(?:[\p{Script=Han}]{1,14})?$/u.test(text.slice(end, pairs[i].index))) {
+        add("native-zh-paired", pairs[i - 1].index, pairs[i].index + pairs[i][0].length - pairs[i - 1].index);
+        previous = i;
+      }
+    }
+    if (!technical) for (const hit of text.matchAll(/首先[，、,:：][^。！？；\r\n]{1,80}[。！？；]\s*其次[，、,:：][^。！？；\r\n]{1,80}[。！？；]\s*(?:最后|最後)[，、,:：][^。！？；\r\n]{1,80}/gu)) {
+      add("native-zh-ordered", hit.index, hit[0].length);
+    }
+    for (const hit of text.matchAll(/^[ \t]*(?:\d+[.)]|[-*+])[ \t]+\*\*[^*\r\n]{1,45}\*\*[：:][^\r\n]*(?:\r?\n[ \t]*(?:\d+[.)]|[-*+])[ \t]+\*\*[^*\r\n]{1,45}\*\*[：:][^\r\n]*){2,}/gmu)) {
+      add("native-zh-bold", hit.index, hit[0].length);
+    }
+  } else if (language === "ja") {
+    for (const paragraph of text.matchAll(/[^\r\n]+(?:\r?\n(?![ \t]*\r?\n)[^\r\n]+)*/gu)) {
+      const endings = [...paragraph[0].matchAll(/(である|だった|ではない|だ|です|でした|ます|ました|ません)(?=[。！？])/gu)];
+      const first = endings[0];
+      if (!first) continue;
+      const polite = /^(?:で[しす]|ま)/u.test(first[0]);
+      const drift = endings.find((hit) => /^(?:で[しす]|ま)/u.test(hit[0]) !== polite);
+      if (drift) add("native-ja-register", paragraph.index + drift.index, drift[0].length);
+    }
+  } else {
+    for (const hit of text.matchAll(paired[language])) add(`native-${language}-paired`, hit.index, hit[0].length);
+  }
+  return cues;
+}
+
 // ../web/src/lib/editorial-sentences.ts
 function editorialSentences(text, offset = 0) {
   const prose = text.replace(
@@ -7503,6 +7826,7 @@ var editorialModes = ["safe", "deep"];
 var zhVariants = ["auto", "zh-Hans", "zh-Hant"];
 var han = new RegExp("\\p{Script=Han}", "u");
 var hanCount = (text) => text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0;
+var regionalQuotes = /«[^»\r\n]+»|„[^“\r\n]+“|『[^』\r\n]+』/gu;
 var pairedQuotes = /“[^”\r\n]+”|‘[^’\r\n]+’|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
 var layerAQuotes = /“[^”\r\n]+”|‘[^\r\n]+?\u2019(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])'[^\r\n]+?'(?![\p{L}\p{N}])|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
 var tableRow = /^[ \t]*\|[^\r\n]*\|[ \t]*$|^[ \t]*[^\r\n|]+\|[^\r\n]*(?=\r?\n[ \t]*:?-{3,}[^\r\n]*\|)/gm;
@@ -7629,11 +7953,12 @@ var preservationZh = {
   contrast: "保留可能用于辨析或纠正事实的单处对比。",
   diction: "保留可能具有字面、技术或比喻含义的词语。"
 };
-function protectedEditorialProse(text, { keepQuoteDelimiters = true } = {}) {
+function protectedEditorialProse(text, { keepQuoteDelimiters = true, regional = false } = {}) {
   const notes = /* @__PURE__ */ new Set();
   const excluded = segment(text).filter((part2) => part2.excluded);
   let cursor = 0;
-  const quotes = [...text.matchAll(keepQuoteDelimiters ? pairedQuotes : layerAQuotes)].filter(({ index }) => {
+  const quotePattern2 = keepQuoteDelimiters ? pairedQuotes : layerAQuotes;
+  const quotes = [...text.matchAll(regional ? new RegExp(`${regionalQuotes.source}|${quotePattern2.source}`, "gu") : quotePattern2)].filter(({ index }) => {
     while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
     return !excluded[cursor] || index < excluded[cursor].start;
   });
@@ -7820,8 +8145,8 @@ function inspectEditorialStructure(text, prose, notes, locale, language, registe
     } else notes.add("contrast");
   });
   if (prose.some((part2) => part2.text.split(/[\s，。；、]+/u).some((word) => ambiguousEditorialDiction.test(word)))) notes.add("diction");
-  const copy = language === "zh" ? preservationZh : preservation;
-  return { structural, punctuation, authorGaps, zhVariant, preservedNotes: [...notes].map((note) => copy[note]) };
+  const copy2 = language === "zh" ? preservationZh : preservation;
+  return { structural, punctuation, authorGaps, zhVariant, preservedNotes: [...notes].map((note) => copy2[note]) };
 }
 
 // ../web/src/lib/editorial-rules.ts
@@ -8157,7 +8482,7 @@ var structuralRules = [
     guidanceZh: "用标题帮助读者浏览，只保留传递实际含义的 Emoji。"
   }
 ];
-var structureById = Object.fromEntries([...structuralRules, ...precisionRules].map((rule2) => [rule2.id, rule2]));
+var structureById = Object.fromEntries([...structuralRules, ...precisionRules, ...nativeStructures].map((rule2) => [rule2.id, rule2]));
 var editorialRules = { lexical: lexicon, expandedLexical: expandedLexicon, structural: structuralRules };
 
 // ../web/src/lib/naturalness.ts
@@ -8253,6 +8578,62 @@ function markdownReviewLines(lines) {
     }
     return { ...line, text: visible };
   });
+}
+
+// ../web/src/lib/native-cadence.ts
+var cjk = { zh: new RegExp("\\p{Script=Han}", "gu"), ja: /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}ー]/gu };
+var counts = (text, language) => language === "zh" || language === "ja" ? text.match(cjk[language])?.length ?? 0 : text.match(new RegExp("\\p{L}[\\p{L}\\p{M}]*(?:[’'-]\\p{L}[\\p{L}\\p{M}]*)*", "gu"))?.length ?? 0;
+function ngrams(prose, size) {
+  const frequencies = /* @__PURE__ */ new Map();
+  let total = 0;
+  for (const hit of prose.matchAll(new RegExp("\\p{Script=Han}+", "gu"))) {
+    const chars = [...hit[0]];
+    for (let i = 0; i <= chars.length - size; i++) {
+      const gram = chars.slice(i, i + size).join("");
+      frequencies.set(gram, (frequencies.get(gram) ?? 0) + 1);
+      total++;
+    }
+  }
+  let repeated = 0;
+  for (const n of frequencies.values()) if (n > 1) repeated += n;
+  return {
+    total,
+    unique: frequencies.size,
+    lexicalDiversity: total ? frequencies.size / total : null,
+    repetitionRate: total ? repeated / total : null
+  };
+}
+function nativeCadence(source, prose, language) {
+  let end = 0;
+  const masked = prose.map((part2) => {
+    const previous = end;
+    end = part2.start + part2.text.length;
+    return source.slice(previous, part2.start).replace(/[^\r\n]/gu, (ch) => " ".repeat(ch.length)) + part2.text;
+  }).join("").replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+|\b[vV]?\d+(?:\.\d+)+\b/gmu, (hit) => " ".repeat(hit.length));
+  const pieces = language === "zh" || language === "ja" ? [...masked.matchAll(language === "zh" ? /[^。！？；\r\n]+[。！？；]?/gu : /[^。！？\r\n]+[。！？]?/gu)].map((hit) => ({ text: hit[0].trim(), start: hit.index + hit[0].length - hit[0].trimStart().length })) : editorialSentences(masked);
+  const lengths = pieces.map((piece) => ({ ...piece, words: counts(piece.text, language) })).filter((piece) => piece.words > 0);
+  const totalUnits = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
+  const mean = totalUnits / Math.max(1, lengths.length);
+  const variance = lengths.length < 2 ? null : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
+  const burstinessCv = variance === null ? null : Math.sqrt(variance) / mean;
+  const minimumUnits = language === "zh" ? 60 : language === "ja" ? 50 : 30;
+  const enough = totalUnits >= minimumUnits;
+  const bigrams = enough && language === "zh" ? ngrams(masked, 2) : null;
+  const trigrams = enough && language === "zh" ? ngrams(masked, 3) : null;
+  return {
+    lengths,
+    variance,
+    uniform: enough && lengths.length >= 3 && burstinessCv !== null && burstinessCv <= 0.12,
+    metrics: {
+      unit: language === "zh" ? "han-character" : language === "ja" ? "japanese-character" : "word",
+      totalUnits,
+      minimumUnits,
+      status: enough ? "ok" : "insufficient_length",
+      burstinessCv,
+      bigrams,
+      trigrams
+    }
+  };
 }
 
 // ../web/src/lib/ai-tell-engine.ts
@@ -8417,22 +8798,28 @@ function codeReviewCues(text, diff) {
 function auditAiTells(text, locale = "auto", expanded = false, register = "general", options) {
   const preset = registerPresets[register];
   const diff = isUnifiedDiff(text);
-  const protectedText = options && protectedEditorialProse(text);
+  const protectedText = options && protectedEditorialProse(text, { regional: !!options.language && options.language !== "en" });
   if (protectedText && diff) {
     protectedText.notes.add("protected");
     protectedText.prose = [];
   }
-  const prose = protectedText ? protectedText.prose : editorialProse(text, register);
+  const detected = options?.language === "auto" ? detectLanguage(diff ? text : protectedText ? protectedText.prose.map((part2) => part2.text).join(" ") : text) : options?.language;
+  const native = detected && detected !== "en" ? detected : null;
+  const hardOnly = options?.intensity === "hard";
+  const contextual2 = !!options && (!options.language || !!options.mode || native === "zh");
+  const prose = protectedText && (native || contextual2) ? protectedText.prose : editorialProse(text, register);
   const technical = isTechnicalRegister(register);
-  const invisible2 = options || technical || diff ? prose.flatMap((part2) => invisibleMatches(part2.text).map((match) => ({
+  const invisible2 = contextual2 || native || technical || diff ? prose.flatMap((part2) => invisibleMatches(part2.text).map((match) => ({
     ...match,
     start: match.start + part2.start,
     end: match.end + part2.start
   }))) : invisibleMatches(text);
   const matches = [...invisible2];
-  const { candidates: structural, headingGroups } = technical || diff ? codeReviewCues(text, diff) : { candidates: [], headingGroups: [] };
-  const language = locale === "auto" ? detectLanguage(diff ? text : prose.map((part2) => part2.text).join(" ")) : locale;
-  const precision = protectedText && inspectEditorialStructure(text, prose, protectedText.notes, locale, language, register, options);
+  const { candidates: structural, headingGroups } = !hardOnly && (technical || diff) ? codeReviewCues(text, diff) : { candidates: [], headingGroups: [] };
+  const legacy = locale === "auto" ? legacyLanguage(diff ? text : prose.map((part2) => part2.text).join(" ")) : locale;
+  const language = detected ?? legacy;
+  const ruleLocale = detected === "zh" ? "zh" : detected === "en" && options?.language !== "auto" ? "en" : detected ? "auto" : locale;
+  const precision = !hardOnly && protectedText && contextual2 && (language === "en" || language === "zh") && inspectEditorialStructure(text, prose, protectedText.notes, ruleLocale, language, register, options);
   if (precision) {
     if (!diff) {
       let current = 0;
@@ -8445,18 +8832,48 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
       structural.splice(0, structural.length, ...structural.filter((cue) => permitted.has(cue)));
     }
     structural.push(...precision.structural.map(({ ruleId, start, end }) => structuralMatch(ruleId, start, end)));
-    matches.push(...precision.punctuation.map((point) => ({ category: "punctuation", ...point })));
+    matches.push(...precision.punctuation.filter((point) => !native || point.label !== "中文正文半角标点").map((point) => ({ category: "punctuation", ...point })));
   }
   const chineseDashes = [];
-  const inChinese = chinesePunctuationContext(text, locale);
+  const inChinese = chinesePunctuationContext(text, ruleLocale);
+  const cadence = native ? nativeCadence(text, prose, native) : null;
   for (const part2 of prose) {
+    const lexical = native && !hardOnly && register !== "fiction" ? nativeLexical(part2.text, part2.start, native, technical) : [];
+    matches.push(...lexical);
+    if (native && !hardOnly && register !== "fiction") {
+      structural.push(...nativeShape(part2.text, part2.start, native, technical).filter((cue) => preset[structureById[cue.ruleId].weight]).map((cue) => structuralMatch(cue.ruleId, cue.start, cue.end)));
+    }
+    if (native === "zh" || native === "ja") {
+      const label = native === "zh" ? "正文半角标点" : "本文中の半角記号";
+      const cjk2 = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+      for (const hit of part2.text.matchAll(/[,;:!?]/gu)) {
+        const before = part2.text.slice(Math.max(0, hit.index - 4), hit.index).trimEnd();
+        const after = part2.text.slice(hit.index + 1, hit.index + 5).trimStart();
+        if (!cjk2.test([...before].at(-1) ?? "") || !cjk2.test(after) && (!/[!?]/u.test(hit[0]) || after && !/^[\r\n]/u.test(after))) continue;
+        matches.push({
+          category: "punctuation",
+          ruleId: `native-${native}-width`,
+          start: part2.start + hit.index,
+          end: part2.start + hit.index + 1,
+          label,
+          replacement: native === "ja" && hit[0] === "," ? "、" : String.fromCharCode(hit[0].charCodeAt(0) + 65248),
+          reason: native === "zh" ? "中文正文中混用了半角标点。" : "和文の中に半角の句読点が混じっています。",
+          suggestion: native === "zh" ? "统一中文排版时，把这处标点改成全角。" : "和文の組版に合わせて、全角の記号にそろえましょう。"
+        });
+      }
+    }
+    if (native && native !== "zh" || hardOnly) continue;
     for (const rule2 of expanded ? editorialRules.expandedLexical : editorialRules.lexical) {
-      if (locale === "zh" && rule2.category !== "chinese" || locale === "en" && rule2.category === "chinese") continue;
+      if (ruleLocale === "zh" && rule2.category !== "chinese" || ruleLocale === "en" && rule2.category === "chinese") continue;
+      let current = 0;
       for (const hit of part2.text.matchAll(rule2.pattern)) {
         const start = part2.start + hit.index;
         if (technical && exactTerms.test(part2.text.slice(hit.index, hit.index + 40))) continue;
         const plain = hit[0].toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ");
-        if (options && (skipEditorialLexical(plain) || register === "fiction")) continue;
+        if (contextual2 && (skipEditorialLexical(plain) || register === "fiction")) continue;
+        if (native === "zh" && technical && exemptTechnicalChinese.test(plain)) continue;
+        while (lexical[current] && lexical[current].end <= start) current++;
+        if (lexical[current] && lexical[current].start < start + hit[0].length) continue;
         const alternative = simpleReplacements.get(plain);
         const replacement = alternative && /^[A-Z]/.test(hit[0]) ? alternative[0].toUpperCase() + alternative.slice(1) : alternative;
         matches.push({
@@ -8472,8 +8889,9 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
       }
     }
     for (const rule2 of editorialRules.structural) {
-      if (options && (contextualLegacyRules.has(rule2.id) || register === "fiction")) continue;
-      if (!("pattern" in rule2) || !preset[rule2.weight] || "locale" in rule2 && locale !== "auto" && rule2.locale !== locale) continue;
+      if (contextual2 && (contextualLegacyRules.has(rule2.id) || register === "fiction")) continue;
+      if (native === "zh" && (rule2.id === "zh-escalation" || rule2.id === "bold-label" || rule2.id === "bold-list-density")) continue;
+      if (!("pattern" in rule2) || !preset[rule2.weight] || "locale" in rule2 && ruleLocale !== "auto" && rule2.locale !== ruleLocale) continue;
       if ("registers" in rule2 && !rule2.registers.includes(register)) continue;
       for (const hit of part2.text.matchAll(rule2.pattern)) {
         if (rule2.id === "zh-engagement" && text.slice(part2.start + hit.index + hit[0].length).trim()) continue;
@@ -8491,6 +8909,7 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
         if (/[“”‘’]/.test(hit[0])) continue;
         if (hit[0] === "—" && part2.text[hit.index + 1] === "—") {
           chineseDashEnd = start + 2;
+          if (native === "zh" && /^[ \t]*$/u.test(text.slice(text.lastIndexOf("\n", start - 1) + 1, start))) continue;
           chineseDashes.push({
             category: "punctuation",
             start,
@@ -8502,7 +8921,8 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
           continue;
         }
       }
-      if (options) {
+      if (native === "zh") continue;
+      if (contextual2) {
         if (hit[0] === "—") chineseDashes.push({
           category: "punctuation",
           start,
@@ -8526,11 +8946,16 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
       });
     }
   }
-  const lengths = prose.flatMap((part2) => editorialSentences(part2.text, part2.start)).map((sentence) => ({ ...sentence, words: wordCount(sentence.text, language) })).filter((sentence) => sentence.words > 0);
+  const lengths = cadence?.lengths ?? prose.flatMap((part2) => editorialSentences(part2.text, part2.start)).map((sentence) => ({ ...sentence, words: wordCount(sentence.text, language === "zh" ? "zh" : "en") })).filter((sentence) => sentence.words > 0);
   const words = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
   const mean = words / Math.max(1, lengths.length);
-  const variance = lengths.length < 2 ? null : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
-  const uniform = lengths.length >= 3 && variance !== null && variance <= 2;
+  const variance = cadence ? cadence.variance : lengths.length < 2 ? null : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
+  const uniform = cadence?.uniform ?? (lengths.length >= 3 && variance !== null && variance <= 2);
+  if (native === "zh" && cadence?.metrics.status === "insufficient_length") {
+    for (let i = structural.length - 1; i >= 0; i--) {
+      if (structureById[structural[i].ruleId].weight === "cadence" && structural[i].ruleId !== "native-zh-bold") structural.splice(i, 1);
+    }
+  }
   const owners = scoringOwners(text.length, structural);
   if (headingGroups.length) {
     const accepted = new Set(owners.accepted);
@@ -8555,23 +8980,32 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
     for (const dash of eligibleDashes) dash.coveredBy = "dense-dashes";
   }
   const unclaimedChineseDashes = chineseDashes.filter((dash) => !owners.covering(dash));
-  if (!options && unclaimedChineseDashes.length >= 3) {
+  if ((!contextual2 || native === "zh") && unclaimedChineseDashes.length >= 3) {
     const hanCount2 = prose.reduce((sum, part2) => sum + (part2.text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0), 0);
-    if (unclaimedChineseDashes.length * 100 >= 3 * (hanCount2 || words)) {
+    if ((native ? preset.cadence && !technical : true) && unclaimedChineseDashes.length * 100 >= 3 * (hanCount2 || words)) {
       const first = unclaimedChineseDashes[0];
       owners.accepted.push(structuralMatch("zh-dense-dashes", first.start, first.end));
       for (const dash of unclaimedChineseDashes) dash.coveredBy = "zh-dense-dashes";
       matches.push(...unclaimedChineseDashes);
     }
   }
-  if (uniform && !options) {
+  const repeated = native === "zh" && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 && (cadence?.metrics.trigrams?.repetitionRate ?? 0) > 0.7;
+  if (!hardOnly && (uniform || repeated) && (!contextual2 || native) && (!native || preset.cadence)) {
     const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
     let cursor = 0;
     const sentence = lengths.find(({ start, text: value }) => {
       while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
       return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
     });
-    if (sentence) owners.accepted.push(structuralMatch("uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length));
+    if (sentence) {
+      const cue = structuralMatch(repeated ? "native-zh-ngram" : "uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length);
+      if (native && !repeated) {
+        cue.label = { zh: "句长接近", ja: "文の長さの偏り", es: "Longitud de frase uniforme", fr: "Longueur des phrases uniforme", de: "Gleich lange Sätze" }[native];
+        cue.reason = nativeCopy[native].rhythm;
+        cue.suggestion = nativeCopy[native].revise;
+      }
+      owners.accepted.push(cue);
+    }
   }
   const scored2 = matches.filter((match) => !match.coveredBy);
   const count = (category) => scored2.filter((match) => match.category === category).length;
@@ -8592,7 +9026,7 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   };
   const naturalness = summarizeNaturalness({
     directness: transitions3 * preset.lexical * 3 + structuralByWeight("setup") * 4,
-    rhythm: structuralByWeight("cadence") * 4 + (!options && uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
+    rhythm: structuralByWeight("cadence") * 4 + (!hardOnly && !contextual2 && !native && uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
     specificity: vocabulary2 * preset.lexical * 3,
     structure: (structuralByWeight("structure") + structuralByWeight("steps") + structuralByWeight("engagement")) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4
@@ -8611,6 +9045,7 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map((sentence) => sentence.words), variance, uniform },
     emDashesPer100Words,
     words,
+    ...cadence ? { nativeCadence: cadence.metrics } : {},
     ...precision ? {
       mode: options?.mode ?? "safe",
       zhVariant: precision.zhVariant,
@@ -8661,7 +9096,7 @@ function fixEmDashes(text, replacement = "comma", normalizeQuotes = false, local
   const isRange = (value, at) => /\d/.test(value[at - 1] ?? "") && /\d/.test(value[at + 1] ?? "");
   const adjusted = segment(text).map((part2) => {
     if (part2.excluded) return part2.text;
-    const paired = replacement === "parens" ? part2.text.replace(
+    const paired2 = replacement === "parens" ? part2.text.replace(
       /(?<=[\p{L}\p{N}])[ \t]*([—–])[ \t]*([^—–\r\n.!?]+?)[ \t]*([—–])[ \t]*(?=[\p{L}])/gu,
       (whole, first, inside, last, at) => {
         const firstAt = at + whole.indexOf(first);
@@ -8671,14 +9106,14 @@ function fixEmDashes(text, replacement = "comma", normalizeQuotes = false, local
         return ` (${inside.trim()}) `;
       }
     ) : part2.text;
-    const inChinese = paired === part2.text ? (at) => sourceChinese(part2.start + at) : chinesePunctuationContext(paired, locale);
-    return paired.replace(/[ \t]*([—–])[ \t]*([a-zA-Z])?/g, (whole, dash, letter, at) => {
+    const inChinese = paired2 === part2.text ? (at) => sourceChinese(part2.start + at) : chinesePunctuationContext(paired2, locale);
+    return paired2.replace(/[ \t]*([—–])[ \t]*([a-zA-Z])?/g, (whole, dash, letter, at) => {
       const dashAt = at + whole.indexOf(dash);
-      if (dash === "—" && (paired[dashAt - 1] === "—" || paired[dashAt + 1] === "—") && inChinese(dashAt)) return whole;
-      if (dash === "–" && isRange(paired, dashAt)) return whole;
+      if (dash === "—" && (paired2[dashAt - 1] === "—" || paired2[dashAt + 1] === "—") && inChinese(dashAt)) return whole;
+      if (dash === "–" && isRange(paired2, dashAt)) return whole;
       dashCount++;
-      const left = paired[at - 1] ?? "";
-      const right = letter ?? paired[at + whole.length] ?? "";
+      const left = paired2[at - 1] ?? "";
+      const right = letter ?? paired2[at + whole.length] ?? "";
       const leftText = /\S/.test(left);
       const rightText = /\S/.test(right);
       if (replacement === "hyphen") return "-" + (letter ?? "");
@@ -8716,7 +9151,7 @@ function stripAiMarkdown(text, keepParagraphs = true) {
 // ../web/src/lib/cadence-analyzer.ts
 var chineseOpeners = /^(此外|另外|同时|因此|首先|其次|最后|不过|但是|总之|我们|然而)/u;
 function cadenceFromRhythm(text, rhythm, locale = "auto", register = "general", protectedProse) {
-  const segmenter = new Intl.Segmenter(locale === "zh" ? "zh" : "en", { granularity: "word" });
+  const segmenter = new Intl.Segmenter(locale === "auto" ? "en" : locale, { granularity: "word" });
   const words = (value) => [...segmenter.segment(value)].filter((word) => word.isWordLike);
   const prose = protectedProse ?? editorialProse(text, register);
   const proseSentences = prose.flatMap((part2) => editorialSentences(part2.text, part2.start)).filter((sentence) => words(sentence.text).length);
@@ -8837,7 +9272,7 @@ var firstPerson = /\b(?:i|me|my|mine|we|us|our|ours)\b|我们|咱们|我的|(?:^
 var conversational = /\b(?:i|we|you|they|it|he|she|that|there)[’'](?:m|re|d|ll|ve|s)\b|\b\w+n[’']t\b|\b(?:yeah|gonna|wanna|okay)\b|咱们|其实|说实话|[呀啦嘛呗吧](?=[，。！？?!\s]|$)/iu;
 function extractVoiceFingerprint(sampleText) {
   const text = sampleText.slice(0, MAX_VOICE_SAMPLE_LENGTH).trim();
-  const language = detectLanguage(text);
+  const language = legacyLanguage(text);
   const unit = language === "zh" ? "characters" : "words";
   const shortLimit = language === "zh" ? 18 : 10;
   const lengths = Array.from(sentenceSegmenter.segment(text), ({ segment: segment2 }) => {
@@ -8905,7 +9340,7 @@ function buildEditorialPrompt(text, audit, options = {}) {
     const evidence2 = match.codePoint ?? match.text;
     const key = match.category === "structural" ? match.ruleId : `${match.category}:${evidence2.toLowerCase()}`;
     const rule2 = match.category === "structural" ? structureById[match.ruleId] : void 0;
-    const guidance = zh2 ? rule2?.guidanceZh ?? (rule2 ? rule2.suggestion : match.category === "invisible" ? "核查并清理意外混入的字符。" : match.category === "punctuation" ? "检查该标点是否有助于阅读。" : match.category === "custom" ? "对照自定义文风要求复核这处措辞。" : "结合上下文写明实际动作、结果或关系。") : rule2?.locale === "zh" || match.category === "chinese" ? "Use the surrounding context to state the claim or action in plain Chinese." : match.suggestion;
+    const guidance = match.ruleId?.startsWith("native-") ? match.suggestion : zh2 ? rule2?.guidanceZh ?? (rule2 ? rule2.suggestion : match.category === "invisible" ? "核查并清理意外混入的字符。" : match.category === "punctuation" ? "检查该标点是否有助于阅读。" : match.category === "custom" ? "对照自定义文风要求复核这处措辞。" : "结合上下文写明实际动作、结果或关系。") : rule2?.locale === "zh" || match.category === "chinese" ? "Use the surrounding context to state the claim or action in plain Chinese." : match.suggestion;
     const group = groups.get(key) ?? { guidance, excerpts: [], total: 0 };
     if (group.excerpts.length < (deep ? 1 : 3)) group.excerpts.push({ line: match.line, evidence: evidence2 });
     group.total++;
@@ -8923,6 +9358,13 @@ function buildEditorialPrompt(text, audit, options = {}) {
   const weak = audit.naturalness.filter((item) => item.score !== null && item.score < 100).sort((a, b) => a.score - b.score).slice(0, 3).map((item) => zh2 ? `${item.zh}：${item.tipZh}` : `${item.label}: ${item.tip}`);
   const more = groups.size > hints.length ? [zh2 ? `显示 ${hints.length} 类优先线索，共 ${groups.size} 类。` : `Showing ${hints.length} of ${groups.size} cue groups.`] : [];
   const source = JSON.stringify(text);
+  const outputLanguage = {
+    ja: "原文と同じ日本語で推敲してください。",
+    es: "Redacta la revisión en español y conserva la variedad del original.",
+    fr: "Révisez le texte en français en respectant la variété du texte source.",
+    de: "Verfassen Sie die Überarbeitung auf Deutsch und behalten Sie die Sprachvariante des Originals bei."
+  };
+  const nativeInstruction = audit.language in outputLanguage ? [outputLanguage[audit.language]] : [];
   if (deep) {
     const venue = audit.register === "general" ? "editorial" : audit.register === "technical" ? "tech-article" : audit.register;
     const guide = getVenueEditingGuide(venue, zh2 ? audit.zhVariant ?? "zh-Hans" : "en");
@@ -8942,6 +9384,7 @@ ${source}`
     ] : [
       `Three-Pass Editorial Rewrite · ${preset.label}`,
       lock,
+      ...nativeInstruction,
       ...anchor,
       `Pass 1 — Venue & Structure. ${guide.openingRule} Check for ${guide.structuralTraps.join(", ")}. Preserve ${guide.preservationWhitelist.join(", ")}. Remove throat-clearing, empty transitions, and moralizing endings where present. List [Author detail needed] interview questions where evidence is missing.`,
       ...gaps,
@@ -8969,6 +9412,7 @@ ${source}`
   ] : [
     `Two-Pass Editorial Rewrite · ${preset.label}`,
     preset.en,
+    ...nativeInstruction,
     ...enhanced ? [lock] : [],
     ...anchor,
     "Pass 1 — Edit the observed cues below where they impair the writing. Keep the author’s voice, language and intent. Do not invent facts, examples, quotations or data. Preserve exact terminology. Keep code blocks, inline code, links, citations and quoted text verbatim.",
@@ -9018,7 +9462,7 @@ var isCliché = (tell) => ["vocabulary", "transition", "chinese"].includes(tell.
 function auditWriting(text, locale = "auto", rules2 = [], register = "general", options) {
   const audit = auditAiTells(text, locale, true, register, options);
   const shells = audit.matches.filter((match) => match.category === "structural" && match.ruleId !== "uniform-rhythm");
-  const prose = rules2.length && (register === "technical" || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
+  const prose = rules2.length && options?.language && audit.language !== "en" ? protectedEditorialProse(text, { regional: true }).prose : rules2.length && (register === "technical" || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
   let partIndex = 0;
   let shellIndex = 0;
   const custom = styleMatches(text, rules2).filter((match) => {
@@ -9054,12 +9498,12 @@ function leadingCue(text, start) {
   return at === 0 || /[.!?。！？\n]/u.test(text[at - 1]);
 }
 function matchCase(replacement, source) {
-  if (!replacement || !/^[A-Z]/.test(source)) return replacement;
-  if (source.length > 1 && !/[a-z]/.test(source)) return replacement.toUpperCase();
+  if (!replacement || !new RegExp("^\\p{Lu}", "u").test(source)) return replacement;
+  if (source.length > 1 && !new RegExp("\\p{Ll}", "u").test(source)) return replacement.toUpperCase();
   return replacement[0].toUpperCase() + replacement.slice(1);
 }
 function replacementChoices(tell) {
-  if (!isCliché(tell)) return tell.replacement === void 0 ? [] : [tell.replacement];
+  if (tell.ruleId?.startsWith("native-") || !isCliché(tell)) return tell.replacement === void 0 ? [] : [tell.replacement];
   return rewriteAlternatives(tell.text).filter((option) => option !== void 0);
 }
 function replacementEdit(text, tell, choice, capitalize = true) {
@@ -9068,7 +9512,7 @@ function replacementEdit(text, tell, choice, capitalize = true) {
   if (choice === "" && isCliché(tell)) {
     const next = /^[ \t]*[,，:：、]?[ \t]*/u.exec(text.slice(end))[0];
     end += next.length;
-    if (capitalize && leadingCue(text, start) && /^[a-z]/.test(text[end] ?? "")) {
+    if (capitalize && leadingCue(text, start) && new RegExp("^\\p{Ll}", "u").test(text[end] ?? "")) {
       replacement = text[end].toUpperCase();
       end++;
     } else if (/^\s*[.!?。！？]/u.test(text.slice(end)) && leadingCue(text, start)) {
@@ -9089,7 +9533,7 @@ function cleanProse(text, options) {
 function cleanArtifacts(text, options = {}) {
   if (isUnifiedDiff(text)) return { cleanedText: text, removedInvisibleCount: 0 };
   if (options.register !== "technical") return cleanProse(text, options);
-  const locale = options.locale === "zh" || detectLanguage(text) === "zh" ? "zh" : options.locale;
+  const locale = options.locale === "zh" || legacyLanguage(text) === "zh" ? "zh" : options.locale;
   let removedInvisibleCount = 0;
   let cursor = 0;
   let cleanedText = "";
@@ -9104,9 +9548,14 @@ function cleanArtifacts(text, options = {}) {
 }
 function rewriteAiTells(text, options = {}) {
   const { locale, register, customRules, rewriteClichés = true } = options;
-  const before = auditWriting(text, locale, customRules, register);
-  const candidates = rewriteClichés ? before.matches.filter((tell) => isCliché(tell) || tell.category === "custom").flatMap((tell) => {
-    const preferred = replacementChoices(tell).find((choice) => choice !== "" || tell.category === "custom" || leadingCue(text, tell.start) || /^[ \t]*[,:，：]/u.test(text.slice(tell.end)));
+  const settings = options.language ? {
+    language: options.language,
+    intensity: options.intensity,
+    ...options.intensity === "deep" ? { mode: "deep" } : {}
+  } : void 0;
+  const before = auditWriting(text, locale, customRules, register, settings);
+  const candidates = rewriteClichés && options.intensity !== "hard" ? before.matches.filter((tell) => isCliché(tell) || tell.category === "custom").flatMap((tell) => {
+    const preferred = replacementChoices(tell).find((choice) => choice !== "" || tell.category === "custom" || leadingCue(text, tell.start) || /^[ \t]*[,:，：、]/u.test(text.slice(tell.end)));
     if (preferred === void 0) return [];
     const edit = replacementEdit(text, tell, preferred, false);
     return edit.original === edit.replacement ? [] : [edit];
@@ -9124,18 +9573,32 @@ function rewriteAiTells(text, options = {}) {
     const next = replacements[i + 1];
     if (next?.start === edit.end) {
       removedOpenerEnd = edit.end;
-      if (next.category !== "custom") next.replacement = next.replacement.replace(/^[a-z]/, (letter) => letter.toUpperCase());
-    } else if (/^[a-z]/.test(text[edit.end] ?? "")) {
+      if (next.category !== "custom") next.replacement = next.replacement.replace(new RegExp("^\\p{Ll}", "u"), (letter) => letter.toUpperCase());
+    } else if (new RegExp("^\\p{Ll}", "u").test(text[edit.end] ?? "")) {
       edit.replacement = text[edit.end].toUpperCase();
       edit.end++;
       edit.original = text.slice(edit.start, edit.end);
     }
   }
-  const { cleanedText, removedInvisibleCount } = cleanArtifacts(applyEdits(text, replacements), options);
-  const after = auditWriting(cleanedText, locale, customRules, register);
+  const revised = applyEdits(text, replacements);
+  const native = !!settings && before.language !== "en";
+  const artifacts = native ? auditWriting(revised, locale, [], register, { language: before.language, intensity: "hard" }).matches.filter((tell) => !tell.coveredBy && tell.replacement !== void 0 && (tell.category === "invisible" || tell.ruleId?.endsWith("-width"))) : [];
+  const { cleanedText, removedInvisibleCount } = native ? {
+    cleanedText: applyEdits(revised, artifacts.map((tell) => replacementEdit(revised, tell, tell.replacement))),
+    removedInvisibleCount: artifacts.filter((tell) => tell.category === "invisible").length
+  } : cleanArtifacts(revised, options);
+  const output2 = native && options.stripMarkdown ? applyEdits(cleanedText, protectedEditorialProse(cleanedText, { regional: true }).prose.map((part2) => ({
+    start: part2.start,
+    end: part2.start + part2.text.length,
+    replacement: part2.text.replace(
+      /(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)|(?<!_)__([^_\r\n]+)__(?!_)/gu,
+      (_match, bold, underlined) => bold ?? underlined ?? ""
+    )
+  }))) : cleanedText;
+  const after = auditWriting(output2, locale, customRules, register, settings && { ...settings, language: before.language });
   const scoreDelta = before.score - after.score;
   return {
-    cleanedText,
+    cleanedText: output2,
     beforeScore: before.score,
     afterScore: after.score,
     scoreDelta,
@@ -11116,7 +11579,7 @@ function extractVoiceCard(samples, locale = "auto", extraBans = []) {
     masked.fill(" ", cursor);
     return masked.join("");
   });
-  const language = locale === "auto" ? detectLanguage(excerpts.join("\n")) : locale;
+  const language = locale === "auto" ? legacyLanguage(excerpts.join("\n")) : locale;
   const zh2 = language === "zh";
   const unit = zh2 ? "characters" : "words";
   const shortLimit = zh2 ? 18 : 10;
@@ -11287,8 +11750,24 @@ function measureStylometry(text, register, options) {
     end = start + part2.length;
     return text.slice(previous, start).replace(/[^\r\n]/g, " ") + part2;
   }).join("");
-  const language = detectLanguage(prose);
-  const { words, sentences: sentences2 } = segmenters[language];
+  const language = options.language && options.language !== "auto" ? options.language : detectLanguage(prose);
+  const native = language === "en" ? null : nativeCadence(text, regions, language);
+  if (native && (language !== "zh" || options.language !== void 0)) {
+    const { metrics, lengths: lengths2, variance: variance2, uniform } = native;
+    return {
+      language,
+      wordCount: metrics.unit === "word" ? metrics.totalUnits : 0,
+      sentenceCount: lengths2.length,
+      status: metrics.status,
+      mattr: null,
+      burstinessCv: metrics.burstinessCv,
+      aiCadenceDensityPer100Words: null,
+      compositeGauge: null,
+      nativeCadence: { ...metrics, sentenceLengths: lengths2.map((sentence) => sentence.words), variance: variance2, uniform },
+      note: gaugeNote
+    };
+  }
+  const { words, sentences: sentences2 } = segmenters[language === "zh" ? "zh" : "en"];
   const tokens = [];
   const lengths = [];
   for (const paragraph of prose.split(/\r?\n[ \t]*\r?\n/u)) {
@@ -11309,7 +11788,8 @@ function measureStylometry(text, register, options) {
     minimumWords: windowSize,
     mattrWindowWords: windowSize,
     measures: measurements,
-    note: gaugeNote
+    note: gaugeNote,
+    ...native ? { nativeCadence: native.metrics } : {}
   };
   if (wordCount2 < windowSize) return {
     ...base,
@@ -11336,26 +11816,30 @@ function measureStylometry(text, register, options) {
   };
 }
 function stylometryDelta(before, after) {
-  if (before.status !== "ok" || after.status !== "ok") return { status: "insufficient_length", delta: null };
   if (before.language !== after.language) return { status: "different_languages", delta: null };
+  if (before.status !== "ok" || after.status !== "ok") return { status: "insufficient_length", delta: null };
+  const delta = (first, last) => first === null || last === null ? null : round(last - first);
   return { status: "ok", delta: {
     wordCount: after.wordCount - before.wordCount,
     sentenceCount: after.sentenceCount - before.sentenceCount,
-    mattr: round(after.mattr - before.mattr),
-    burstinessCv: before.burstinessCv === null || after.burstinessCv === null ? null : round(after.burstinessCv - before.burstinessCv),
-    aiCadenceDensityPer100Words: round(after.aiCadenceDensityPer100Words - before.aiCadenceDensityPer100Words),
-    compositeGauge: round(after.compositeGauge - before.compositeGauge)
+    mattr: delta(before.mattr, after.mattr),
+    burstinessCv: delta(before.burstinessCv, after.burstinessCv),
+    aiCadenceDensityPer100Words: delta(before.aiCadenceDensityPer100Words, after.aiCadenceDensityPer100Words),
+    compositeGauge: delta(before.compositeGauge, after.compositeGauge),
+    ...before.nativeCadence && after.nativeCadence ? { nativeUnits: after.nativeCadence.totalUnits - before.nativeCadence.totalUnits } : {}
   } };
 }
 
 // src/local.ts
+var langUsage = `[--lang ${languageOptions.join("|")}]`;
 var commands = [
-  `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join("|")}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>]`,
+  `--clarify [--content-type ${contentTypes.join("|")}] ${langUsage} [--intensity ${cleanupIntensities.join("|")}]`,
+  `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join("|")}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>] ${langUsage}`,
   "voice-card <sample1.md> [sample2.md ...] [--locale auto|en|zh] [--ban <phrase> ...]",
   "layer-a <draft.md|draft.txt|draft.docx> <new-output>",
-  "--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]",
-  "--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]",
-  "clean <draft.md|draft.txt|draft.docx> <new-output>",
+  `--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] ${langUsage}`,
+  `--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] ${langUsage}`,
+  `clean <draft.md|draft.txt|draft.docx> <new-output> ${langUsage}`,
   "image-inspect <image>",
   "image-strip <ai-c2pa|gps|all> <image> <new-output>"
 ];
@@ -11394,13 +11878,13 @@ function openDocx(bytes) {
   };
   return readDocx(bytes, adapter);
 }
-function printAudit(text, { register, prompt, mode, zhVariant }, voiceSample) {
-  const audit = auditWriting(text, "auto", [], register, { mode, zhVariant });
+function printAudit(text, { register, prompt, mode, zhVariant, language }, voiceSample) {
+  const audit = auditWriting(text, "auto", [], register, { mode, zhVariant, language: language ?? "auto" });
   if (prompt) {
     const workflow = audit.language === "zh" ? "对已通过第一遍本地 Layer A 清理的正文执行编辑。编辑完成后，须再次用本地 layer-a 命令处理改稿，并用 --compare 复核后再交付。仅用于编辑与格式卫生。" : "Edit the source that has already passed local Layer A cleanup. After rewriting, run the local layer-a command again and verify the derivative with --compare before delivery. Use this workflow for editorial and formatting hygiene.";
-    console.log([antiFakeVoice[audit.language], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join("\n\n"));
+    console.log([antiFakeVoice[audit.language === "zh" ? "zh" : "en"], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join("\n\n"));
   } else {
-    const cadence = cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
+    const cadence = audit.nativeCadence ? { ...audit.rhythm, ...audit.nativeCadence } : cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
     console.log(JSON.stringify({ audit, cadence }));
   }
 }
@@ -11410,8 +11894,13 @@ function auditOptions(args) {
   let zhVariant;
   let prompt = false;
   let voiceFile;
+  let language;
   for (let index = 0; index < args.length; index++) {
-    if (args[index] === "--register" && register === void 0) {
+    if (args[index] === "--lang" && language === void 0) {
+      const value = args[++index];
+      if (!isLanguageOption(value)) throw new Error(`Expected ${langUsage}.`);
+      language = value;
+    } else if (args[index] === "--register" && register === void 0) {
       const value = args[++index];
       if (!isRegister(value)) throw new Error(`Expected --register <${editorialRegisters.join("|")}>.`);
       register = value;
@@ -11433,7 +11922,7 @@ function auditOptions(args) {
       throw new Error("Invalid audit option. Run with --help.");
     }
   }
-  return { register: register ?? "general", mode: mode ?? "safe", zhVariant: zhVariant ?? "auto", prompt: prompt || voiceFile !== void 0, voiceFile };
+  return { register: register ?? "general", mode: mode ?? "safe", zhVariant: zhVariant ?? "auto", prompt: prompt || voiceFile !== void 0, voiceFile, language };
 }
 var decoder2 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 var wordSerializer = {
@@ -11463,11 +11952,11 @@ async function stylometryCommand(command, args) {
   const [first, last] = args;
   const comparing = command === "--compare";
   if (!first || comparing && (!last || first === "-" || last === "-")) throw new Error("Expected draft input. Run with --help.");
-  const { register, mode, zhVariant, prompt } = auditOptions(args.slice(comparing ? 2 : 1));
+  const { register, mode, zhVariant, prompt, language } = auditOptions(args.slice(comparing ? 2 : 1));
   if (prompt) throw new Error("Prompt and voice-sample options are only available with audit.");
   const before = await readDraft(first, !comparing);
-  const settings = { register, mode, zhVariant };
-  const measure = (draft) => measureStylometry(draft.text, register, { mode, zhVariant });
+  const settings = { register, mode, zhVariant, ...language ? { language } : {} };
+  const measure = (draft) => measureStylometry(draft.text, register, { mode, zhVariant, language });
   if (!comparing) {
     console.log(JSON.stringify({ ...measure(before), settings }));
     return;
@@ -11507,11 +11996,23 @@ async function localVoiceCard(args) {
   const samples = await Promise.all(files.map(async (file) => decoder3.decode(await readInput(file, 4 * MAX_SAMPLE_LENGTH))));
   console.log(JSON.stringify(extractVoiceCard(samples, locale, extraBans)));
 }
+function clarifyCommand(args) {
+  const input = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = args.slice(i, i + 2);
+    if (flag === "--content-type" && !input.contentType && contentTypes.includes(value)) input.contentType = value;
+    else if (flag === "--lang" && !input.language && isLanguageOption(value)) input.language = value;
+    else if (flag === "--intensity" && !input.intensity && cleanupIntensities.includes(value)) input.intensity = value;
+    else throw new Error("Invalid clarification option. Run with --help.");
+  }
+  console.log(JSON.stringify(clarifyCleanupGoal(input)));
+}
 async function run([command, ...args]) {
   if (command === "--help" && args.length === 0) {
     console.log(commands.map((usage) => "node noaitell.mjs " + usage).join("\n"));
     return;
   }
+  if (command === "--clarify") return clarifyCommand(args);
   if (command === "voice-card") return localVoiceCard(args);
   if (command === "--stylometry" || command === "--compare") return stylometryCommand(command, args);
   if (command === "layer-a" && args.length === 2) {
@@ -11539,7 +12040,7 @@ async function run([command, ...args]) {
     console.log(JSON.stringify(inspectImageMetadata(await readInput(args[0], 5e7))));
     return;
   }
-  if (command === "audit" && args.length >= 1 || command === "clean" && args.length === 2) {
+  if (command === "audit" && args.length >= 1 || command === "clean" && (args.length === 2 || args.length === 4 && args[2] === "--lang" && isLanguageOption(args[3]))) {
     const [file] = args;
     const draft = await readDraft(file, command === "audit");
     if (command === "audit") {
@@ -11552,12 +12053,20 @@ async function run([command, ...args]) {
     }
     const destination = args[1];
     if (extname(destination).toLowerCase() !== draft.extension) throw new Error("Keep the original file extension.");
+    const language = args[3];
+    const selected = language === "auto" ? detectLanguage(protectedEditorialProse(draft.text).prose.map((part2) => part2.text).join(" ")) : language;
     if (draft.word) {
-      const options = { rewriteClichés: false };
+      const options = { rewriteClichés: false, language: selected };
       const { bytes: cleaned, ...report } = cleanDocx(draft.word, options, wordSerializer, wordTimestamp);
       output(destination, cleaned);
       console.log(JSON.stringify(report));
     } else {
+      if (selected && selected !== "en") {
+        const { cleanedText, ...report2 } = rewriteAiTells(draft.text, { language: selected, rewriteClichés: false });
+        output(destination, cleanedText);
+        console.log(JSON.stringify(report2));
+        return;
+      }
       const { text, ...report } = clean(draft.text, {
         ...defaultOptions,
         plainText: false,

@@ -1,6 +1,7 @@
 import { auditWriting } from '../../web/src/lib/rewrite-engine';
 import { protectedEditorialProse, type EditorialOptions } from '../../web/src/lib/editorial-audit';
-import { detectLanguage } from '../../web/src/engine/segments';
+import { detectLanguage } from '../../web/src/engine/language';
+import { nativeCadence } from '../../web/src/lib/native-cadence';
 import { structureById, type Register, type StructuralId } from '../../web/src/lib/editorial-rules';
 import { isUnifiedDiff } from '../../web/src/lib/code-review';
 
@@ -47,8 +48,15 @@ export function measureStylometry(text: string, register: Register, options: Edi
     end = start + part.length;
     return text.slice(previous, start).replace(/[^\r\n]/g, ' ') + part;
   }).join('');
-  const language = detectLanguage(prose);
-  const { words, sentences } = segmenters[language];
+  const language = options.language && options.language !== 'auto' ? options.language : detectLanguage(prose);
+  const native = language === 'en' ? null : nativeCadence(text, regions, language);
+  if (native && (language !== 'zh' || options.language !== undefined)) {
+    const { metrics, lengths, variance, uniform } = native;
+    return { language, wordCount: metrics.unit === 'word' ? metrics.totalUnits : 0, sentenceCount: lengths.length,
+      status: metrics.status, mattr: null, burstinessCv: metrics.burstinessCv, aiCadenceDensityPer100Words: null,
+      compositeGauge: null, nativeCadence: { ...metrics, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform }, note: gaugeNote };
+  }
+  const { words, sentences } = segmenters[language === 'zh' ? 'zh' : 'en'];
   const tokens: string[] = [];
   const lengths: number[] = [];
   for (const paragraph of prose.split(/\r?\n[ \t]*\r?\n/u)) {
@@ -63,7 +71,7 @@ export function measureStylometry(text: string, register: Register, options: Edi
   const wordCount = tokens.length;
   const sentenceCount = lengths.length;
   const base = { language, wordCount, sentenceCount, minimumWords: windowSize, mattrWindowWords: windowSize,
-    measures: measurements, note: gaugeNote };
+    measures: measurements, note: gaugeNote, ...(native ? { nativeCadence: native.metrics } : {}) };
   if (wordCount < windowSize) return { ...base, status: 'insufficient_length' as const,
     mattr: null, burstinessCv: null, aiCadenceDensityPer100Words: null, compositeGauge: null };
 
@@ -84,14 +92,16 @@ export function measureStylometry(text: string, register: Register, options: Edi
 }
 
 export function stylometryDelta(before: ReturnType<typeof measureStylometry>, after: ReturnType<typeof measureStylometry>) {
-  if (before.status !== 'ok' || after.status !== 'ok') return { status: 'insufficient_length' as const, delta: null };
   if (before.language !== after.language) return { status: 'different_languages' as const, delta: null };
+  if (before.status !== 'ok' || after.status !== 'ok') return { status: 'insufficient_length' as const, delta: null };
+  const delta = (first: number | null, last: number | null) => first === null || last === null ? null : round(last - first);
   return { status: 'ok' as const, delta: {
     wordCount: after.wordCount - before.wordCount,
     sentenceCount: after.sentenceCount - before.sentenceCount,
-    mattr: round(after.mattr - before.mattr),
-    burstinessCv: before.burstinessCv === null || after.burstinessCv === null ? null : round(after.burstinessCv - before.burstinessCv),
-    aiCadenceDensityPer100Words: round(after.aiCadenceDensityPer100Words - before.aiCadenceDensityPer100Words),
-    compositeGauge: round(after.compositeGauge - before.compositeGauge),
+    mattr: delta(before.mattr, after.mattr),
+    burstinessCv: delta(before.burstinessCv, after.burstinessCv),
+    aiCadenceDensityPer100Words: delta(before.aiCadenceDensityPer100Words, after.aiCadenceDensityPer100Words),
+    compositeGauge: delta(before.compositeGauge, after.compositeGauge),
+    ...(before.nativeCadence && after.nativeCadence ? { nativeUnits: after.nativeCadence.totalUnits - before.nativeCadence.totalUnits } : {}),
   } };
 }

@@ -1,3 +1,7 @@
+import { bindCleanupGuide, type GuideState } from './cleanup-guide';
+import { languageLabels, type CleanupIntensity } from './lib/cleanup-goal';
+import { isLanguageOption, languageOptions, type LanguageOption } from './engine/language';
+import type { EditorialOptions } from './lib/editorial-audit';
 import { hasPro, paintProStatus, onProAccessChange, proStatusMarkup, withCurrentPro } from './pro-access';
 import landing from '../content/locales/en/home.json';
 import { DAILY_LIMIT, WORD_LIMIT, consumeUse, countWords, deviceStore, usedToday } from './quota';
@@ -42,6 +46,10 @@ if (flagship && !original) {
   activeTab = 'xray';
 }
 let register: Register = 'general';
+let language: LanguageOption = 'auto';
+let intensity: CleanupIntensity = 'balanced';
+const guideState: GuideState = {};
+const editorialOptions = (): EditorialOptions => ({ language, intensity, ...(intensity === 'deep' ? { mode: 'deep' } : {}) });
 let tellAudit: ReturnType<typeof auditWriting> | null = null;
 let rewriteResult: ReturnType<typeof rewriteAiTells> | null = null;
 let styleRules = flagship ? savedStyleRules() : [];
@@ -62,7 +70,9 @@ const sortedActive=()=>[...active()].sort((a,b)=>a.start-b.start);
 // marks are skipped entirely while stale so highlights can never sit at wrong offsets.
 function renderBackdrop(){ const bd=document.querySelector<HTMLDivElement>('#backdrop'); if(!bd)return; let pos=0,html=''; const findings=showHighlights&&!stale?renderable():[]; for(const f of [...findings].sort((a,b)=>a.start-b.start)){ if(f.start<pos)continue; html+=esc(original.slice(pos,f.start))+`<mark class="${f.category}" data-finding="${f.id}">${esc(original.slice(f.start,f.end))}</mark>`;pos=f.end;} bd.innerHTML=html+esc(original.slice(pos))+'\n\u200b'; syncScroll(); }
 function syncScroll(){ const ed=document.querySelector<HTMLTextAreaElement>('#editor'), bd=document.querySelector<HTMLElement>('#backdrop'); if(!ed||!bd)return; bd.scrollTop=ed.scrollTop; // 16px = .editor-backdrop padding; a classic scrollbar shrinks the textarea's wrap width, so the backdrop needs the same inset.
-const sbw=ed.offsetWidth-ed.clientWidth; bd.style.paddingRight=(16+sbw)+'px'; }
+const scrollbarWidth = ed.offsetWidth - ed.clientWidth;
+if (scrollbarWidth > 0) bd.style.paddingRight = (16 + scrollbarWidth) + 'px';
+else if (bd.style.paddingRight) bd.style.paddingRight = ''; }
 function findingRow(f:Finding){const copy=englishFinding(f);return `<article class="finding ${f.category}" data-find="${f.id}"><div class="finding-head"><span class="pill">${f.cleanable?'Cleanable':'Review'}</span><strong>${esc(copy.label)}</strong> <code data-source-text>${esc(f.text)}</code></div><p>${esc(copy.why)}</p><div class="finding-actions"><button data-ignore="${f.id}">${f.ignored?'Ignored':'Ignore'}</button><button data-locate="${f.id}">Locate</button></div></article>`}
 // A long text can hold tens of thousands of matches, and drawing every card froze the page. The list shows
 // the first few hundred; the counts above it stay complete and Previous/Next still walk every match.
@@ -101,12 +111,13 @@ function fileList(){ const ready=batch.filter(i=>i.status==='ready').length, don
  const mergeable=batch.some(i=>i.cleaned || i.processed?.text !== undefined);
  return `<div class="file-list" aria-labelledby="file-list-title"><div class="file-list-head"><h2 id="file-list-title">Files <small>${batch.length}</small></h2><div class="file-list-actions"><button type="button" id="batch-clean" ${ready&&!batchRunning?'':'disabled'}>Clean all</button><button type="button" id="batch-merge" ${mergeable?'':'disabled'}>Download merged</button>${flagship && batch.length >= 2 ? `<button type="button" id="batch-zip" ${done >= 2 ? '' : 'disabled'}>Download ZIP</button>` : ''}<button type="button" id="batch-report">Download report</button><button type="button" id="batch-clear">Clear list</button></div></div><p class="file-list-note">${hasPro() ? 'Pro includes unlimited batch cleanings.' : `Each cleaned file uses one of your daily cleanings (${DAILY_LIMIT} per day, ${wordLimitLabel} words each on the Free plan).`} Files never leave this device.</p><ul class="file-rows">${batch.map(fileRow).join('')}</ul></div>`; }
 function flagshipToolbar(has: boolean) {
-  return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>Clean &amp; Rewrite Clichés</button>
+  return `<div class="flagship-actions"><div><button id="clean-rewrite" class="primary" ${has?'':'disabled'}>${intensity === 'hard' ? 'Clean Hard Tells' : 'Clean &amp; Rewrite Clichés'}</button>
     <button id="clean-artifacts" ${has?'':'disabled'}>Clean All Artifacts</button>
     <button id="copy-prompt" ${has&&!stale?'':'disabled'}>Copy Humanizer Prompt</button>
     ${previousEdit !== null ? '<button id="undo-highlight">Undo last edit</button>' : ''}
     ${hasResult() ? `<button id="copy-clean">Copy Clean Text</button><button id="discard-preview">Discard preview</button><button data-download-as="txt">Download .txt</button><button data-download-as="md">Download .md</button>` : ''}
     </div><div class="flagship-status"><label><input id="flagship-markdown" type="checkbox" ${flagshipMarkdown?'checked':''}> Strip Markdown</label><span data-copy-status role="status"></span></div>
+    <div data-cleanup-guide></div>
     <details class="voice-panel"${voiceOpen ? ' open' : ''}>
       <summary>Match My Voice (optional)</summary>
       <label for="voice-sample">Your writing sample</label>
@@ -139,9 +150,13 @@ function render(){
  const pills=xrayCounts(analysis.findings), nXray=has&&!stale?pills.invisible+pills.space+pills.typography:0;
  const clearButton = `<button type="button" id="clear" ${original||(!flagship&&batch.length)?'':'disabled'}>${flagship?'Clear &amp; Paste Your Text':'Clear'}</button>`;
  const xrayScroll=document.querySelector<HTMLElement>('#xray-output')?.scrollTop??0;
+ const detectedLanguage = language === 'auto' && tellAudit && !stale ? ` · ${languageLabels[tellAudit.language]}` : '';
+ const languageControl = flagship ? `<div class="editorial-register language-pill"><label for="editorial-language">Language</label>
+    <select id="editorial-language" data-language="${tellAudit && !stale ? tellAudit.language : ''}">${languageOptions.map(value =>
+      `<option value="${value}" ${language === value ? 'selected' : ''}>${languageLabels[value]}${value === 'auto' ? detectedLanguage : ''}</option>`).join('')}</select></div>` : '';
  const registerControl = flagship ? `<div class="editorial-register"><label for="editorial-register">Register</label>
    <select id="editorial-register">${registers.map(value => `<option value="${value}" ${value === register ? 'selected' : ''}>${esc(registerPresets[value].label)}</option>`).join('')}</select></div>` : '';
- app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><div class="workbench-access"><p class="quota-note" role="status">${(quotaMessage && !/^\d+ free uses left today\.$/.test(quotaMessage) ? quotaMessage : '') || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${wordLimitLabel} words per use · No login`}</p>${proStatusMarkup}</div>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}${registerControl}</div>${flagship ? '' : `<p class="page-note">${pageNote}</p>`}
+ app.innerHTML=`<main class="${flagship?'flagship-workbench':''}"><div class="workbench-meta"><div class="workbench-access"><p class="quota-note" role="status">${(quotaMessage && !/^\d+ free uses left today\.$/.test(quotaMessage) ? quotaMessage : '') || `${DAILY_LIMIT-usedToday(deviceStore())} free uses left today · ${wordLimitLabel} words per use · No login`}</p>${proStatusMarkup}</div>${flagship&&tellAudit&&!stale?`<a class="compact-tell-score" href="#tell-telemetry">${currentRewrite ? `Score ${currentRewrite.beforeScore} → ${currentRewrite.afterScore}` : `Score ${tellAudit.score}/100`}</a>`:''}${languageControl}${registerControl}</div>${flagship ? '' : `<p class="page-note">${pageNote}</p>`}
 ${stale?`<div class="stale">${rescanTimer!==undefined?'Text changed, checking again…':'Text changed, results may be out of date'} <button id="rescan">Check again</button></div>`:''}
 <div class="workspace"><section class="panes"><nav class="tabs" aria-label="Workbench view">${tabBtn('edit',flagship?'Edit':'Input / Edit',true)}${tabBtn('xray',flagship?'X-Ray Highlight':'X-Ray',true,flagship?tellAudit?.matches.length:nXray)}${tabBtn('diff',flagship?'Side-by-Side Diff':'Cleanup Diff',flagship?has:!!result)}</nav>
 <div class="edit-hint">${flagship ? `${clearButton}<button type="button" id="browse-draft">Open file</button>${examplesRow()}<span class="char-count">${analysis.visibleChars} characters</span>` : `${examplesRow()}<div class="edit-tools">${clearButton}<span class="char-count">Characters ${analysis.visibleChars}</span></div>`}</div>
@@ -178,7 +193,7 @@ ${fileZone()}
 if (flagship && activeTab === 'xray' && tellAudit && !stale) bindTellDetails(app, tellAudit.matches, replaceTell, original);
 if(refocus){const ed=document.querySelector<HTMLTextAreaElement>('#editor'); ed?.focus(); ed?.setSelectionRange(selStart,selEnd); if(ed)ed.scrollTop=scrollTop; syncScroll();}
 }
-function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditWriting(original, 'auto', styleRules, register):null;stale=false;render(); }
+function scan(){ if(rescanTimer!==undefined){clearTimeout(rescanTimer);rescanTimer=undefined;} navIndex=null; xrayDetail=''; analysis=analyze(original,ignored);tellAudit=flagship&&original?auditWriting(original, 'auto', styleRules, register, editorialOptions()):null;stale=false;render(); }
 function scheduleRescan(){ if(rescanTimer!==undefined)clearTimeout(rescanTimer); rescanTimer=setTimeout(()=>{rescanTimer=undefined;scan();},RESCAN_DELAY); }
 let quotaMessage='';
 function doClean(high=false){const quota=consumeUse(original,deviceStore());quotaMessage=quota.message;if(!quota.ok){render();return;}artifactResult=false;const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}lastClean=cleanDetailed(original,copy,new Set(analysis.findings.filter(f=>f.ignored).map(f=>f.id)));result=lastClean.text;preview=true;activeTab='diff';render();}
@@ -187,7 +202,7 @@ function cleanArtifacts(rewriteClichés: boolean) {
   quotaMessage = quota.message;
   if (!quota.ok) { scan(); return; }
   lastClean = null;
-  rewriteResult = rewriteAiTells(original, { stripMarkdown: flagshipMarkdown, rewriteClichés, customRules: styleRules, register });
+  rewriteResult = rewriteAiTells(original, { stripMarkdown: flagshipMarkdown, rewriteClichés, customRules: styleRules, register, language, intensity });
   result = rewriteResult.cleanedText;
   artifactResult = true;
   preview = true;
@@ -221,7 +236,7 @@ function clearAll(){
   scan();
   if(flagship)app.querySelector<HTMLTextAreaElement>('#editor')?.focus({preventScroll:true});
 }
-function useExample(id:string){ const example=samples.find(e=>e.id===id); if(!example)return; sourceName=''; sourceSize=0; loadText(example.text);
+function useExample(id:string){ const example=samples.find(e=>e.id===id); if(!example)return; if(flagship) { language='auto'; intensity='balanced'; } sourceName=''; sourceSize=0; loadText(example.text);
   if (flagship) app.querySelector<HTMLElement>('.sample-menu summary')?.focus({ preventScroll: true });
 }
 const itemOf=(id:string)=>batch.find(item=>item.id===id);
@@ -355,7 +370,7 @@ function onCursor(){ const ed=document.querySelector<HTMLTextAreaElement>('#edit
 const hasFiles=(e:DragEvent)=>Array.from(e.dataTransfer?.types||[]).includes('Files');
 function updatePromptPreview(details: HTMLDetailsElement) {
   const preview = details.querySelector('pre');
-  if (preview && tellAudit && !stale) preview.textContent = buildEditorialPrompt(original, tellAudit, { voiceFingerprint });
+  if (preview && tellAudit && !stale) preview.textContent = buildEditorialPrompt(original, tellAudit, { voiceFingerprint, mode: editorialOptions().mode });
 }
 
 function bindVoicePanel(promptPreview: HTMLDetailsElement | null) {
@@ -420,13 +435,37 @@ function bindFlagship() {
     scan();
     app.querySelector<HTMLInputElement>('#style-guide input[name="find"]')?.focus({ preventScroll: true });
   });
+  const resetEditorialPreview = () => {
+    if (artifactResult) {
+      artifactResult = false;
+      rewriteResult = null;
+      result = '';
+      activeTab = 'xray';
+    }
+    scan();
+  };
+  app.querySelector<HTMLSelectElement>('#editorial-language')?.addEventListener('change', event => {
+    const value = (event.currentTarget as HTMLSelectElement).value;
+    if (!isLanguageOption(value) || value === language) return;
+    language = value;
+    resetEditorialPreview();
+    app.querySelector<HTMLSelectElement>('#editorial-language')?.focus({ preventScroll: true });
+  });
+  const guide = app.querySelector<HTMLElement>('[data-cleanup-guide]');
+  if (guide) bindCleanupGuide(guide, guideState, plan => {
+    if (plan.route.input === 'local image') { window.location.assign(plan.route.href); return; }
+    ({ language, intensity, register } = plan.settings);
+    if (original) activeTab = 'xray';
+    resetEditorialPreview();
+    app.querySelector<HTMLSelectElement>('#editorial-language')?.focus({ preventScroll: true });
+  });
   app.querySelector<HTMLSelectElement>('#editorial-register')?.addEventListener('change', event => {
     const value = (event.currentTarget as HTMLSelectElement).value;
     if (!isRegister(value) || value === register) return;
     register = value;
     if (artifactResult && rewriteResult) {
-      const beforeScore = auditWriting(original, 'auto', styleRules, register).score;
-      const afterScore = auditWriting(result, 'auto', styleRules, register).score;
+      const beforeScore = auditWriting(original, 'auto', styleRules, register, editorialOptions()).score;
+      const afterScore = auditWriting(result, 'auto', styleRules, register, editorialOptions()).score;
       rewriteResult = { ...rewriteResult, beforeScore, afterScore, scoreDelta: beforeScore - afterScore };
     }
     scan();
@@ -439,7 +478,7 @@ function bindFlagship() {
   });
   app.querySelector('#copy-prompt')?.addEventListener('click', () => {
     if (!tellAudit || stale) return;
-    void copyText(buildEditorialPrompt(original, tellAudit, { voiceFingerprint }), status, 'Humanizer prompt copied.');
+    void copyText(buildEditorialPrompt(original, tellAudit, { voiceFingerprint, mode: editorialOptions().mode }), status, 'Humanizer prompt copied.');
   });
   app.querySelector('#copy-clean')?.addEventListener('click', () => void copyText(result, status, 'Clean text copied.'));
   app.querySelectorAll<HTMLButtonElement>('[data-download-as]').forEach(button => {

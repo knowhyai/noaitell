@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => ({
         const localWorkbench = context.path === '/' || context.path === '/index.html';
         const tags: HtmlTagDescriptor[] = analyticsTags(image || localWorkbench ? { VITE_GSC_VERIFICATION: env.VITE_GSC_VERIFICATION } : env)
           .map(tag => ({ ...tag, injectTo: 'head' as const }));
-        if (localWorkbench || ['integrations', 'vs', 'pricing'].includes(slug)) {
+        if (localWorkbench || ['integrations', 'vs', 'pricing', 'mcp'].includes(slug)) {
           // Keep the keyboard outline available from the first paint.
           tags.push({ tag: 'style', attrs: { 'data-keyboard-focus': '' },
             children: 'a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,[role="button"]:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}',

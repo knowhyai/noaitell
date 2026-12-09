@@ -4,11 +4,12 @@ import { summarizeNaturalness } from './lib/naturalness';
 import { cadenceFromRhythm } from './lib/cadence-analyzer';
 import { diffWordsWithSpace } from 'diff';
 import { esc } from './escape';
+import { nativeCopy } from './lib/native-rules';
 import type { auditAiTells, Tell } from './lib/ai-tell-engine';
 
 export const auditSamples = [
   {
-    id: 'chatgpt-blog', label: 'ChatGPT Blog', title: 'A sample blog draft with stock phrases, dashes and hidden characters',
+    id: 'chatgpt-blog', label: 'EN · ChatGPT Blog', title: 'A sample blog draft with stock phrases, dashes and hidden characters',
     text: 'A shorter Monday handoff\n\nIn today’s fast-paced world, teams must delve into new ways of working\u200B — even on Mondays. It is important to note that our support team used to spend 40 minutes on handoff.\n\nThe new checklist took just ten minutes on Monday\u2060 — a game-changer for the four people on call. The next step is simple — ask the evening shift to try it, too.',
   },
   {
@@ -16,24 +17,35 @@ export const auditSamples = [
     text: 'Let’s unpack what changed this week. Here’s the catch: the team needed permission to work differently.\n\n- **Make time:** We cancelled one regular meeting.\n- **Share early:** We posted rough drafts on Monday.\n- **Ask directly:** We requested feedback by Wednesday.\n\nWhether you lead a team, review a draft, or start a project, feedback works best while the work is still easy to change.',
   },
   {
-    id: 'chinese-draft', label: 'Chinese Editorial Sample', title: 'A sample Chinese editorial draft with stock phrases and hidden characters',
-    text: '值得注意的是，本次试点不仅帮助团队缩短了沟通周期，更为基层协作持续赋能。我们以周报为抓手，深度剖析反馈数据，明确破局方向。\n\n具体来说，三支试点团队将每周会议从两场减为一场\u3000并将讨论纪要放进共享文档\u200B。总而言之，这套机制将全方位提升协作效率。',
+    id: 'chinese-draft', label: '中文', title: 'A sample Chinese editorial draft with stock phrases and hidden characters',
+    text: '值得注意的是，本次试点缩短了沟通周期，也让老员工能赋能新同事。我们以周报为抓手，深度剖析反馈数据，明确破局方向。\n\n具体来说，三支试点团队将每周会议从两场减为一场\u3000并将讨论纪要放进共享文档\u200B。总而言之，这套机制将全方位提升协作效率。',
   },
+  { id: 'japanese-draft', label: '日本語', title: 'Japanese editorial sample',
+    text: '急速に変化する現代において、図書館は地域で重要な役割を果たしています。予約は窓口とウェブで受けられる仕組みだ。さらに、火曜の閉館時間を午後八時に延ばしました。\n\n多角的な視点から検討したと言えるでしょう。まとめると、まず来館者数を調べます。' },
+  { id: 'spanish-draft', label: 'ES', title: 'Spanish editorial sample',
+    text: 'En el mundo actual, la biblioteca desempeña un papel crucial para el barrio. Cabe destacar que el turno de tarde se llena los martes. Desde abril, la sala abre una hora más. En resumen, el equipo revisará los horarios con los datos del mes.' },
+  { id: 'french-draft', label: 'FR', title: 'French editorial sample',
+    text: 'Dans un monde en constante évolution, la bibliothèque joue un rôle crucial pour le quartier. Il est essentiel de noter que la salle se remplit le mardi. Depuis avril, les lecteurs peuvent y rester une heure de plus. En résumé, nous publierons les chiffres en juin.' },
+  { id: 'german-draft', label: 'DE', title: 'German editorial sample',
+    text: 'In der heutigen schnelllebigen Zeit ist die Bibliothek wichtig für das Viertel. Es ist wichtig zu beachten, dass der Lesesaal dienstags voll ist. Darüber hinaus bleibt er ab April eine Stunde länger geöffnet. Zusammenfassend lässt sich sagen: Im Juni prüfen wir die Zahlen.' },
 ];
 
 type Audit = ReturnType<typeof auditAiTells>;
 const stats = (value: number | undefined | null) => value == null ? '—' : +value.toFixed(2);
 export function telemetry(audit: Audit | null, id?: string, source?: string, isPreview = false) {
+  const native = audit?.nativeCadence;
+  const units = native?.unit === 'han-character' ? 'Han characters' : native?.unit === 'japanese-character' ? 'Japanese characters' : 'words';
   const dimensions = [
     ['invisible', 'Invisible chars', audit?.counts.invisible, ''],
     ['vocabulary', 'AI clichés', audit?.counts.clichés, ''],
-    ['punctuation', 'Dashes & punctuation', audit?.counts.punctuation, audit ? `${stats(audit.emDashesPer100Words)} em dashes / 100 words` : ''],
-    ['structural', 'Sentence rhythm', audit?.rhythm.variance, 'Word-count variance'],
+    ['punctuation', 'Dashes & punctuation', audit?.counts.punctuation, audit ? `${stats(audit.emDashesPer100Words)} em dashes / 100 ${units}` : ''],
+    ['structural', 'Sentence rhythm', audit?.rhythm.variance, native && native.unit !== 'word' ? 'Character-count variance' : 'Word-count variance'],
   ] as const;
   const naturalness = audit?.naturalness ?? summarizeNaturalness({ directness: 0, rhythm: 0, specificity: 0, structure: 0, cleanliness: 0 }, false);
   const preset = registerPresets[audit?.register ?? 'general'];
-  const rhythm = audit && source ? cadenceFromRhythm(source, audit.rhythm, audit.language, audit.register) : null;
-  const suggestions = rhythm?.suggestions ?? [];
+  const rhythm = audit && source ? native ? audit.rhythm : cadenceFromRhythm(source, audit.rhythm, audit.language, audit.register) : null;
+  const suggestions = native && audit ? (audit.rhythm.uniform && audit.language !== 'en' ? [nativeCopy[audit.language].revise] : [])
+    : rhythm && 'suggestions' in rhythm ? rhythm.suggestions as string[] : [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
     <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>
     <meter class="tell-score-track" min="0" max="100" value="${audit?.score ?? 0}" aria-label="AI Tell Score"${audit ? '' : ' aria-hidden="true"'}></meter>
@@ -42,9 +54,10 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
       ${naturalness.map(item => `<div><dt title="${esc(item.tip)}">${item.label}</dt><dd>${stats(item.score)}</dd></div>`).join('')}
     </dl><p>Scale 0–100. Higher means fewer observed cues.</p></section>` : ''}
     ${source !== undefined ? `<div class="rhythm-diagnostics"><h3>Writing Rhythm Diagnostics</h3>
+    ${native ? `<p>Burstiness CV ${stats(native.burstinessCv)}${native.bigrams ? ` · 2-gram diversity ${stats(native.bigrams.lexicalDiversity)} · 3-gram diversity ${stats(native.trigrams?.lexicalDiversity)}` : ''}</p>` : ''}
     ${suggestions.length ? `<ul>${suggestions.slice(0, 4).map(tip => `<li>${esc(tip)}</li>`).join('')}</ul>` :
-      `<p>${!rhythm ? 'Add a draft to see rhythm suggestions.' : rhythm.sentenceCount < 3 ? 'Add three or more sentences to check for repetitive rhythm.' : 'No recurring rhythm cues in this draft.'}</p>`}</div>` : ''}
-    <details class="tell-formula"><summary>How the score works</summary><p>The score describes surface cues and does not estimate authorship. Add 5 points per removable invisible character (up to 25), up to 40 for lexical cues (${preset.lexical} each), up to 15 for punctuation, and up to 20 for structural cues. The selected register adjusts structure weights. An overlapping phrase or dash already covered by a structural cue does not add points. Uniform rhythm means at least three sentences with a word-count variance of 2 or less.</p></details>
+      `<p>${!rhythm ? 'Add a draft to see rhythm suggestions.' : native?.status === 'insufficient_length' ? `Add more prose for stylometry (${native.minimumUnits} ${units} minimum).` : rhythm.sentenceCount < 3 ? 'Add three or more sentences to check for repetitive rhythm.' : 'No recurring rhythm cues in this draft.'}</p>`}</div>` : ''}
+    <details class="tell-formula"><summary>How the score works</summary><p>The score describes surface cues and does not estimate authorship. Add 5 points per removable invisible character (up to 25), up to 40 for lexical cues (${preset.lexical} each), up to 15 for punctuation, and up to 20 for structural cues. The selected register adjusts structure weights. An overlapping phrase or dash already covered by a structural cue does not add points. ${native ? 'Native cadence uses variation relative to typical sentence length and requires a minimum amount of prose.' : 'Uniform rhythm means at least three sentences with a word-count variance of 2 or less.'}</p></details>
   </aside>`;
 }
 

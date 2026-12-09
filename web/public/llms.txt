@@ -65,7 +65,7 @@ NoAITell is an independent text utility. Advertising slots are disabled during r
 - [About](https://noaitell.com/about/): Maintainers, browser processing, and Pro payments.
 - [Contact](https://noaitell.com/contact/): Official support, order recovery, and bug reports.
 - [Acceptable Use](https://noaitell.com/acceptable-use/): Authorized editing, optional privacy cleanup, and disclosure requirements.
-- Email: `noaitell@knowhy.net`
+- Support: https://noaitell.com/contact/
 - Sitemap: `https://noaitell.com/sitemap.xml`
 
 ## Integration workflows and comparisons

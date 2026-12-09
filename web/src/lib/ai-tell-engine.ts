@@ -1,6 +1,6 @@
 import { clean, defaultOptions } from '../engine';
 import { codePoint, describeInvisible, meaningfulJoiner } from '../engine/characters';
-import { detectLanguage, segment, sentences } from '../engine/segments';
+import { legacyLanguage, segment, sentences } from '../engine/segments';
 import { simpleReplacements } from './tell-lexicon';
 import { bareUrlRanges } from '../engine/links';
 import { editorialRules, isTechnicalRegister, registerPresets, structureById, type Register, type StructuralId } from './editorial-rules';
@@ -9,6 +9,10 @@ import { decorativeHeading, isUnifiedDiff, markdownReviewLines, narratorComment,
 import { editorialSentences } from './editorial-sentences';
 import { contextualLegacyRules, inspectEditorialStructure, protectedEditorialProse, skipEditorialLexical,
   type EditorialOptions } from './editorial-audit';
+
+import { detectLanguage, type LanguageOption } from '../engine/language';
+import { exemptTechnicalChinese, nativeCopy, nativeLexical, nativeShape } from './native-rules';
+import { nativeCadence } from './native-cadence';
 
 export type Locale = 'auto' | 'en' | 'zh';
 export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation' | 'structural' | 'chinese' | 'custom';
@@ -206,23 +210,31 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   options?: EditorialOptions) {
   const preset = registerPresets[register];
   const diff = isUnifiedDiff(text);
-  const protectedText = options && protectedEditorialProse(text);
+  const protectedText = options && protectedEditorialProse(text, { regional: !!options.language && options.language !== 'en' });
   if (protectedText && diff) {
     protectedText.notes.add('protected');
     protectedText.prose = [];
   }
-  const prose = protectedText ? protectedText.prose : editorialProse(text, register);
+  const detected = options?.language === 'auto' ? detectLanguage(diff ? text : protectedText
+    ? protectedText.prose.map(part => part.text).join(' ') : text) : options?.language;
+  const native = detected && detected !== 'en' ? detected : null;
+  const hardOnly = options?.intensity === 'hard';
+  const contextual = !!options && (!options.language || !!options.mode || native === 'zh');
+  const prose = protectedText && (native || contextual) ? protectedText.prose : editorialProse(text, register);
   const technical = isTechnicalRegister(register);
-  const invisible = options || technical || diff
+  const invisible = (contextual || native || technical || diff)
     ? prose.flatMap(part => invisibleMatches(part.text).map(match => ({
       ...match, start: match.start + part.start, end: match.end + part.start,
     })))
     : invisibleMatches(text);
   const matches: Match[] = [...invisible];
-  const { candidates: structural, headingGroups } = technical || diff
+  const { candidates: structural, headingGroups } = !hardOnly && (technical || diff)
     ? codeReviewCues(text, diff) : { candidates: [], headingGroups: [] };
-  const language = locale === 'auto' ? detectLanguage(diff ? text : prose.map(part => part.text).join(' ')) : locale;
-  const precision = protectedText && inspectEditorialStructure(text, prose, protectedText.notes, locale, language, register, options!);
+  const legacy = locale === 'auto' ? legacyLanguage(diff ? text : prose.map(part => part.text).join(' ')) : locale;
+  const language = detected ?? legacy;
+  const ruleLocale = detected === 'zh' ? 'zh' : detected === 'en' && options?.language !== 'auto' ? 'en' : detected ? 'auto' : locale;
+  const precision = !hardOnly && protectedText && contextual && (language === 'en' || language === 'zh')
+    && inspectEditorialStructure(text, prose, protectedText.notes, ruleLocale, language, register, options!);
   if (precision) {
     if (!diff) {
       let current = 0;
@@ -235,18 +247,44 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       structural.splice(0, structural.length, ...structural.filter(cue => permitted.has(cue)));
     }
     structural.push(...precision.structural.map(({ ruleId, start, end }) => structuralMatch(ruleId, start, end)));
-    matches.push(...precision.punctuation.map(point => ({ category: 'punctuation' as const, ...point })));
+    matches.push(...precision.punctuation.filter(point => !native || point.label !== '中文正文半角标点').map(point => ({ category: 'punctuation' as const, ...point })));
   }
   const chineseDashes: Match[] = [];
-  const inChinese = chinesePunctuationContext(text, locale);
+  const inChinese = chinesePunctuationContext(text, ruleLocale);
+  const cadence = native ? nativeCadence(text, prose, native) : null;
   for (const part of prose) {
+    const lexical = native && !hardOnly && register !== 'fiction' ? nativeLexical(part.text, part.start, native, technical) : [];
+    matches.push(...lexical);
+    if (native && !hardOnly && register !== 'fiction') {
+      structural.push(...nativeShape(part.text, part.start, native, technical)
+        .filter(cue => preset[structureById[cue.ruleId].weight])
+        .map(cue => structuralMatch(cue.ruleId, cue.start, cue.end)));
+    }
+    if (native === 'zh' || native === 'ja') {
+      const label = native === 'zh' ? '正文半角标点' : '本文中の半角記号';
+      const cjk = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+      for (const hit of part.text.matchAll(/[,;:!?]/gu)) {
+        const before = part.text.slice(Math.max(0, hit.index - 4), hit.index).trimEnd();
+        const after = part.text.slice(hit.index + 1, hit.index + 5).trimStart();
+        if (!cjk.test([...before].at(-1) ?? '') || (!cjk.test(after) && (!/[!?]/u.test(hit[0]) || after && !/^[\r\n]/u.test(after)))) continue;
+        matches.push({ category: 'punctuation', ruleId: `native-${native}-width`, start: part.start + hit.index,
+          end: part.start + hit.index + 1, label, replacement: native === 'ja' && hit[0] === ',' ? '、' : String.fromCharCode(hit[0].charCodeAt(0) + 0xfee0),
+          reason: native === 'zh' ? '中文正文中混用了半角标点。' : '和文の中に半角の句読点が混じっています。',
+          suggestion: native === 'zh' ? '统一中文排版时，把这处标点改成全角。' : '和文の組版に合わせて、全角の記号にそろえましょう。' });
+      }
+    }
+    if ((native && native !== 'zh') || hardOnly) continue;
     for (const rule of expanded ? editorialRules.expandedLexical : editorialRules.lexical) {
-      if ((locale === 'zh' && rule.category !== 'chinese') || (locale === 'en' && rule.category === 'chinese')) continue;
+      if ((ruleLocale === 'zh' && rule.category !== 'chinese') || (ruleLocale === 'en' && rule.category === 'chinese')) continue;
+      let current = 0;
       for (const hit of part.text.matchAll(rule.pattern)) {
         const start = part.start + hit.index;
         if (technical && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
         const plain = hit[0].toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ');
-        if (options && (skipEditorialLexical(plain) || register === 'fiction')) continue;
+        if (contextual && (skipEditorialLexical(plain) || register === 'fiction')) continue;
+        if (native === 'zh' && technical && exemptTechnicalChinese.test(plain)) continue;
+        while (lexical[current] && lexical[current].end <= start) current++;
+        if (lexical[current] && lexical[current].start < start + hit[0].length) continue;
         const alternative = simpleReplacements.get(plain);
         const replacement = alternative && /^[A-Z]/.test(hit[0]) ? alternative[0].toUpperCase() + alternative.slice(1) : alternative;
         matches.push({ category: rule.category, ruleId: rule.id, start, end: start + hit[0].length, label: hit[0],
@@ -254,8 +292,9 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       }
     }
     for (const rule of editorialRules.structural) {
-      if (options && (contextualLegacyRules.has(rule.id) || register === 'fiction')) continue;
-      if (!('pattern' in rule) || !preset[rule.weight] || ('locale' in rule && locale !== 'auto' && rule.locale !== locale)) continue;
+      if (contextual && (contextualLegacyRules.has(rule.id) || register === 'fiction')) continue;
+      if (native === 'zh' && (rule.id === 'zh-escalation' || rule.id === 'bold-label' || rule.id === 'bold-list-density')) continue;
+      if (!('pattern' in rule) || !preset[rule.weight] || ('locale' in rule && ruleLocale !== 'auto' && rule.locale !== ruleLocale)) continue;
       if ('registers' in rule && !(rule.registers as readonly Register[]).includes(register)) continue;
       for (const hit of part.text.matchAll(rule.pattern)) {
         if (rule.id === 'zh-engagement' && text.slice(part.start + hit.index + hit[0].length).trim()) continue;
@@ -274,12 +313,14 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
         if (/[“”‘’]/.test(hit[0])) continue;
         if (hit[0] === '—' && part.text[hit.index + 1] === '—') {
           chineseDashEnd = start + 2;
+          if (native === 'zh' && /^[ \t]*$/u.test(text.slice(text.lastIndexOf('\n', start - 1) + 1, start))) continue;
           chineseDashes.push({ category: 'punctuation', start, end: chineseDashEnd, label: '中文破折号',
             reason: '这一段频繁使用破折号打断句子。', suggestion: '只保留有助于理解的停顿，其他地方可改写句子。' });
           continue;
         }
       }
-      if (options) {
+      if (native === 'zh') continue;
+      if (contextual) {
         if (hit[0] === '—') chineseDashes.push({ category: 'punctuation', start, end: start + 1,
           label: 'Em dash', reason: 'Repeated dash interruptions can give prose a predictable rhythm.',
           suggestion: 'Keep dashes that serve the writer’s cadence.' });
@@ -293,13 +334,18 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
         replacement: dash ? undefined : straightenQuotes(hit[0]).replace('…', '...') });
     }
   }
-  const lengths = prose.flatMap(part => editorialSentences(part.text, part.start))
-    .map(sentence => ({ ...sentence, words: wordCount(sentence.text, language) })).filter(sentence => sentence.words > 0);
+  const lengths = cadence?.lengths ?? prose.flatMap(part => editorialSentences(part.text, part.start))
+    .map(sentence => ({ ...sentence, words: wordCount(sentence.text, language === 'zh' ? 'zh' : 'en') })).filter(sentence => sentence.words > 0);
   const words = lengths.reduce((sum, sentence) => sum + sentence.words, 0);
   const mean = words / Math.max(1, lengths.length);
-  const variance = lengths.length < 2 ? null
+  const variance = cadence ? cadence.variance : lengths.length < 2 ? null
     : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
-  const uniform = lengths.length >= 3 && variance !== null && variance <= 2;
+  const uniform = cadence?.uniform ?? (lengths.length >= 3 && variance !== null && variance <= 2);
+  if (native === 'zh' && cadence?.metrics.status === 'insufficient_length') {
+    for (let i = structural.length - 1; i >= 0; i--) {
+      if (structureById[structural[i].ruleId].weight === 'cadence' && structural[i].ruleId !== 'native-zh-bold') structural.splice(i, 1);
+    }
+  }
   const owners = scoringOwners(text.length, structural);
   if (headingGroups.length) {
     const accepted = new Set(owners.accepted);
@@ -326,16 +372,18 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     for (const dash of eligibleDashes) dash.coveredBy = 'dense-dashes';
   }
   const unclaimedChineseDashes = chineseDashes.filter(dash => !owners.covering(dash));
-  if (!options && unclaimedChineseDashes.length >= 3) {
+  if ((!contextual || native === 'zh') && unclaimedChineseDashes.length >= 3) {
     const hanCount = prose.reduce((sum, part) => sum + (part.text.match(/\p{Script=Han}/gu)?.length ?? 0), 0);
-    if (unclaimedChineseDashes.length * 100 >= 3 * (hanCount || words)) {
+    if ((native ? preset.cadence && !technical : true) && unclaimedChineseDashes.length * 100 >= 3 * (hanCount || words)) {
       const first = unclaimedChineseDashes[0];
       owners.accepted.push(structuralMatch('zh-dense-dashes', first.start, first.end));
       for (const dash of unclaimedChineseDashes) dash.coveredBy = 'zh-dense-dashes';
       matches.push(...unclaimedChineseDashes);
     }
   }
-  if (uniform && !options) {
+  const repeated = native === 'zh' && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 &&
+    (cadence?.metrics.trigrams?.repetitionRate ?? 0) > 0.7;
+  if (!hardOnly && (uniform || repeated) && (!contextual || native) && (!native || preset.cadence)) {
     // Sentence-length uniformity is a document statistic. Anchor it to an
     // unclaimed sentence so the highlight does not obscure a lexical edit.
     const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
@@ -344,7 +392,15 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
       return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
     });
-    if (sentence) owners.accepted.push(structuralMatch('uniform-rhythm', sentence.start, sentence.start + sentence.text.trimEnd().length));
+    if (sentence) {
+      const cue = structuralMatch(repeated ? 'native-zh-ngram' : 'uniform-rhythm', sentence.start, sentence.start + sentence.text.trimEnd().length);
+      if (native && !repeated) {
+        cue.label = { zh: '句长接近', ja: '文の長さの偏り', es: 'Longitud de frase uniforme', fr: 'Longueur des phrases uniforme', de: 'Gleich lange Sätze' }[native];
+        cue.reason = nativeCopy[native].rhythm;
+        cue.suggestion = nativeCopy[native].revise;
+      }
+      owners.accepted.push(cue);
+    }
   }
   const scored = matches.filter(match => !match.coveredBy);
   const count = (category: Category) => scored.filter(match => match.category === category).length;
@@ -367,7 +423,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   };
   const naturalness = summarizeNaturalness({
     directness: transitions * preset.lexical * 3 + structuralByWeight('setup') * 4,
-    rhythm: structuralByWeight('cadence') * 4 + (!options && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
+    rhythm: structuralByWeight('cadence') * 4 + (!hardOnly && !contextual && !native && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
     specificity: vocabulary * preset.lexical * 3,
     structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
@@ -380,6 +436,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     counts: { invisible: invisible.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform },
     emDashesPer100Words, words,
+    ...(cadence ? { nativeCadence: cadence.metrics } : {}),
     ...(precision ? {
       mode: options?.mode ?? 'safe', zhVariant: precision.zhVariant, preservedNotes: precision.preservedNotes,
       authorGaps: addOffsets(text, precision.authorGaps.map(gap => ({
@@ -487,8 +544,8 @@ export function stripAiMarkdown(text: string, keepParagraphs = true) {
   return { text: result, changed: text !== result };
 }
 
-export function generateHumanizePrompt(text: string, tone: Tone = 'editorial') {
-  const { matches } = auditAiTells(text);
+export function generateHumanizePrompt(text: string, tone: Tone = 'editorial', language?: LanguageOption) {
+  const { matches } = auditAiTells(text, 'auto', false, 'general', language ? { language } : undefined);
   const hints = matches.slice(0, 80).map(match => {
     const evidence = match.codePoint ?? match.text.trim().slice(0, 100);
     return `- Line ${match.line}, ${match.category}, ${JSON.stringify(evidence)}. ${match.suggestion}`;

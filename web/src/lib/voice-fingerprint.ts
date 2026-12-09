@@ -1,4 +1,4 @@
-import { detectLanguage } from '../engine/segments';
+import { legacyLanguage } from '../engine/segments';
 
 export const MAX_VOICE_SAMPLE_LENGTH = 12_000;
 
@@ -9,7 +9,7 @@ const conversational = /\b(?:i|we|you|they|it|he|she|that|there)[’'](?:m|re|d|
 
 export function extractVoiceFingerprint(sampleText: string) {
   const text = sampleText.slice(0, MAX_VOICE_SAMPLE_LENGTH).trim();
-  const language = detectLanguage(text);
+  const language = legacyLanguage(text);
   const unit = language === 'zh' ? 'characters' : 'words';
   const shortLimit = language === 'zh' ? 18 : 10;
   const lengths = Array.from(sentenceSegmenter.segment(text), ({ segment }) => {

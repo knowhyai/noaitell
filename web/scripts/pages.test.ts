@@ -30,7 +30,8 @@ it('ships social cards, contact details, real static tool content and matching F
   for (const key of ['twitter:card','twitter:title','twitter:description']) expect(html).toContain(`name="${key}"`);
   expect(html).toContain(`property="og:url" content="https://noaitell.com${pathFor(p)}"`);
   const footer = html.match(/<footer[^>]*>(.*?)<\/footer>/s)?.[1] ?? '';
-  expect(footer).toContain(p.growth ? 'href="/contact/"' : 'mailto:noaitell@knowhy.net');
+  if (['privacy', 'terms', 'refund', 'pricing'].includes(p.slug ?? '')) expect(footer).toContain('mailto:noaitell@knowhy.net');
+  else if (p.slug !== 'contact') expect(footer).toContain('href="/contact/"');
   expect(footer).toContain('NoAITell · Runs locally');
   for (const slug of ['about', 'contact', 'acceptable-use']) expect(footer).toContain(`href="/${slug}/"`);
   expect(footer).not.toMatch(/https:\/\/[^\"]*knowhy\.net/);

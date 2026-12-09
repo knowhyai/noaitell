@@ -97,6 +97,21 @@ assert.deepEqual(ext.extractVoiceFingerprint(voiceSample), web.extractVoiceFinge
 assert.match(ext.buildEditorialPrompt(patch, codeAudit, { voiceSample }), /Voice Anchor/);
 checks += 4;
 
+const nativeSamples = [
+  ['zh', '值得注意的是，我们将以周报为抓手，深度剖析反馈。'],
+  ['ja', 'さらに、図書館は重要な役割を果たしています。窓口で予約できる仕組みだ。'],
+  ['es', 'En resumen, se abre el patio para que los vecinos puedan entrar.'],
+  ['fr', 'En résumé, nous avons ouvert la salle pour accueillir les voisins.'],
+  ['de', 'Darüber hinaus ist es wichtig zu beachten, dass der Saal geöffnet wird.'],
+];
+for (const [language, text] of nativeSamples) {
+  const bundled = ext.auditMultilingualText(text);
+  assert.equal(bundled.language, language);
+  assert.ok(bundled.matches.some(match => match.ruleId?.startsWith('native-')));
+  assert.deepEqual(bundled, web.auditMultilingualText(text));
+  checks += 3;
+}
+
 // 3. 零命中边界:文案必须精确为「未发现当前规则覆盖的问题」,且该字符串存在于打包产物中。
 const zero = web.analyze(samples.at(-1));
 assert.equal(zero.findings.length, 0, '零命中样本文本不应产生命中');

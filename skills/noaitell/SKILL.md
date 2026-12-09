@@ -1,13 +1,13 @@
 ---
 name: noaitell
-description: "Audit English and Chinese drafts locally, prepare source-preserving edits for a publication venue, measure prose before and after editing, clean text or Word files, and inspect or scrub image metadata."
+description: "Audit English, Chinese, Japanese, Spanish, French and German drafts locally, prepare source-preserving edits for a publication venue, measure prose before and after editing, clean text or Word files, and inspect or scrub image metadata."
 ---
 
 # NoAITell
 
 Run the bundled script with Node.js 18 or newer. Drafts, samples and outputs
 stay in the authorized local environment. The installer downloads the skill
-once. The audit measures editorial cues and copy artifacts. Use it for editorial and document hygiene. It cannot determine authorship or help evade academic-integrity checks.
+once. Use `--clarify` offline to get three intake questions with defaults and a recommended workflow. The audit measures editorial cues and copy artifacts. Use it for editorial and document hygiene. It cannot determine authorship or help evade academic-integrity checks.
 
 ## Audit by venue
 
@@ -28,14 +28,15 @@ drafts that need structural work or evidence. It adds checks for stock
 openings, generic endings and clusters of unsupported claims.
 
 ```sh
-node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial
+node "<skill_dir>/noaitell.mjs" --clarify --content-type wechat --lang zh --intensity deep
+node "<skill_dir>/noaitell.mjs" audit draft.md --register editorial --lang auto
 node "<skill_dir>/noaitell.mjs" audit draft.txt --register release-notes --mode deep
 node "<skill_dir>/noaitell.mjs" audit draft.docx --register fiction --zh-variant zh-Hant
 git diff --no-ext-diff origin/main...HEAD | node "<skill_dir>/noaitell.mjs" audit - --register pr-review
 ```
 
-Standard input accepts UTF-8. Chinese variant defaults to `auto`. Use
-`zh-Hans` or `zh-Hant` when the intended convention is known.
+Standard input accepts UTF-8. Use `--lang auto|en|zh|ja|es|fr|de` with audit, clean, stylometry or compare. Select a language for very short or mixed drafts.
+Chinese variant defaults to `auto`. Choose `--zh-variant zh-Hans` or `zh-Hant` when the intended convention is known.
 
 Review `audit.matches`, `preservedNotes` and `authorGaps` together. Offsets
 use zero-based UTF-16 units and UTF-8 bytes, with one-based line numbers.
@@ -130,10 +131,9 @@ node "<skill_dir>/noaitell.mjs" --compare draft.md draft-final.md --register edi
 Use `--stylometry draft.md` for one offline JSON report. `--compare` shows
 both reports and after-minus-before changes. A final file needing Layer A
 sets `layerA.status` to `needs_cleanup` and exits with status 1.
-The gauge covers lexical diversity (30-word MATTR), sentence-length CV,
-cadence cues per 100 words, and a combined readability and cue score.
-Fewer than 30 words returns `insufficient_length` and null scores. There is
-no target score. The gauge describes prose. Verify the facts directly.
+The English gauge covers 30-word MATTR, sentence-length CV, cadence cues per 100 words and a combined score.
+Native Chinese reports Han-character cadence and n-grams from 60 Han characters. Japanese uses character cadence and register cues. Spanish, French and German use word cadence.
+The report describes prose. Verify the facts directly.
 
 ## Standalone cleanup
 

@@ -38,7 +38,7 @@ it('lists twelve read-only tools with optional register and compatible original 
   expect(result.tools.map((tool: { name: string }) => tool.name)).toEqual([
     'audit_ai_tells', 'clean_invisible_chars', 'fix_em_dashes', 'strip_ai_markdown', 'generate_humanize_prompt',
     'rewrite_ai_tells', 'check_style_guide', 'analyze_readability_cadence', 'batch_audit_documents', 'build_editorial_prompt',
-    'extract_voice_card', 'get_venue_editing_guide',
+    'extract_voice_card', 'get_venue_editing_guide', 'clarify_cleanup_goal', 'audit_multilingual_text',
   ]);
   for (const tool of result.tools) {
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
@@ -52,7 +52,7 @@ it('lists twelve read-only tools with optional register and compatible original 
   }
   for (const tool of result.tools.slice(0, 5)) {
     expect(tool.inputSchema.required).toEqual(['text']);
-    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 5 : 2);
+    expect(Object.keys(tool.inputSchema.properties)).toHaveLength(tool.name === 'audit_ai_tells' ? 6 : tool.name === 'generate_humanize_prompt' ? 3 : 2);
   }
   expect(result.tools.find((tool: { name: string }) => tool.name === 'build_editorial_prompt').inputSchema.properties.voiceSample)
     .toMatchObject({ type: 'string', maxLength: 12_000 });
@@ -211,4 +211,17 @@ it('validates nested rules, document batches and optional tool settings', async 
     const response = await post(request('tools/call', { name, arguments: arguments_ }), recent);
     expect(await response.json()).toMatchObject({ result: { isError: true } });
   }
+});
+
+it('serves read-only discovery and multilingual spans over HTTP', async () => {
+  const call = async (name: string, args?: Record<string, unknown>) =>
+    (await (await post(request('tools/call', { name, arguments: args }), recent)).json()).result;
+  expect((await call('clarify_cleanup_goal')).structuredContent).toMatchObject({
+    missing: ['contentType', 'language', 'intensity'], route: { tool: 'rewrite_ai_tells' },
+  });
+  expect((await call('audit_multilingual_text', { text: 'まとめると、窓口は七時まで開いています。' })).structuredContent).toMatchObject({
+    language: 'ja', cadence: { unit: 'japanese-character' },
+    matches: [expect.objectContaining({ text: 'まとめると', start: 0, end: 5, byteOffset: 0, line: 1, rewriteOptions: [''] })],
+  });
+  expect((await call('audit_multilingual_text', { text: 'A draft', language: 'it' })).isError).toBe(true);
 });

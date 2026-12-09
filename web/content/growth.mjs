@@ -76,7 +76,7 @@ Show suggested edits for review before changing files.`)) +
     faqs: [faq('Can the extension read pages I visit?', 'The unpacked build declares no permissions to read websites. Paste the text you want it to inspect into the popup.')],
   },
   {
-    key: 'mcp', name: 'MCP', description: 'Discover the 12 read-only editorial tools and try one with sample text.',
+    key: 'mcp', name: 'MCP', description: 'Discover the 14 read-only editorial tools and try one with sample text.',
     body: section('Inspect tools and arguments', '<p>Use Streamable HTTP. The live inspector exposes 12 documented tools, including draft audits, invisible-character cleanup, readability, and style guide checks.</p>' + inspector +
       snippet('List MCP tools', `curl -sS ${endpoint} \\
   -H 'Content-Type: application/json' \\

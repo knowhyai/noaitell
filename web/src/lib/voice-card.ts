@@ -1,4 +1,4 @@
-import { detectLanguage } from '../engine/segments';
+import { legacyLanguage } from '../engine/segments';
 import { protectedEditorialProse } from './editorial-audit';
 import type { Locale } from './ai-tell-engine';
 
@@ -42,7 +42,7 @@ export function extractVoiceCard(samples: readonly string[], locale: Locale = 'a
     masked.fill(' ', cursor);
     return masked.join('');
   });
-  const language = locale === 'auto' ? detectLanguage(excerpts.join('\n')) : locale;
+  const language = locale === 'auto' ? legacyLanguage(excerpts.join('\n')) : locale;
   const zh = language === 'zh';
   const unit = zh ? 'characters' : 'words';
   const shortLimit = zh ? 18 : 10;

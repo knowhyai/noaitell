@@ -1,3 +1,5 @@
+import type { LanguageOption } from '../engine/language';
+import type { CleanupIntensity } from './cleanup-goal';
 import { bareUrlRanges } from '../engine/links';
 import { segment } from '../engine/segments';
 import { editorialSentences } from './editorial-sentences';
@@ -7,10 +9,11 @@ export const editorialModes = ['safe', 'deep'] as const;
 export const zhVariants = ['auto', 'zh-Hans', 'zh-Hant'] as const;
 export type EditorialMode = typeof editorialModes[number];
 export type ZhVariant = typeof zhVariants[number];
-export type EditorialOptions = { mode?: EditorialMode; zhVariant?: ZhVariant };
+export type EditorialOptions = { mode?: EditorialMode; zhVariant?: ZhVariant; language?: LanguageOption; intensity?: CleanupIntensity };
 
 const han = /\p{Script=Han}/u;
 const hanCount = (text: string) => text.match(/\p{Script=Han}/gu)?.length ?? 0;
+const regionalQuotes = /«[^»\r\n]+»|„[^“\r\n]+“|『[^』\r\n]+』/gu;
 const pairedQuotes = /“[^”\r\n]+”|‘[^’\r\n]+’|「[^」\r\n]+」|『[^』\r\n]+』|"[^"\r\n]+"/gu;
 // Layer A may convert curly delimiters to ASCII. Recognize both forms so
 // subsequent passes still protect a quotation that contains an apostrophe.
@@ -83,11 +86,12 @@ const preservationZh: Record<keyof typeof preservation, string> = {
   contrast: '保留可能用于辨析或纠正事实的单处对比。', diction: '保留可能具有字面、技术或比喻含义的词语。',
 };
 
-export function protectedEditorialProse(text: string, { keepQuoteDelimiters = true } = {}) {
+export function protectedEditorialProse(text: string, { keepQuoteDelimiters = true, regional = false } = {}) {
   const notes = new Set<keyof typeof preservation>();
   const excluded = segment(text).filter(part => part.excluded);
   let cursor = 0;
-  const quotes = [...text.matchAll(keepQuoteDelimiters ? pairedQuotes : layerAQuotes)].filter(({ index }) => {
+  const quotePattern = keepQuoteDelimiters ? pairedQuotes : layerAQuotes;
+  const quotes = [...text.matchAll(regional ? new RegExp(`${regionalQuotes.source}|${quotePattern.source}`, 'gu') : quotePattern)].filter(({ index }) => {
     while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
     return !excluded[cursor] || index < excluded[cursor].start;
   });

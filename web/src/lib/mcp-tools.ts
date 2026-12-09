@@ -1,3 +1,6 @@
+import { languageOptions, type LanguageOption } from '../engine/language';
+import { clarifyCleanupGoal, cleanupIntensities, contentTypes, type CleanupGoal, type CleanupIntensity } from './cleanup-goal';
+import { auditMultilingualText } from './multilingual-audit';
 import { auditAiTells, cleanInvisibleChars, fixEmDashes, generateHumanizePrompt, stripAiMarkdown, type DashRule, type Locale, type Tone } from './ai-tell-engine';
 
 import { buildEditorialPrompt } from './editorial-prompt';
@@ -24,6 +27,8 @@ type Schema = (Scalar | ObjectSchema | { type: 'array'; items: Schema; maxItems:
 type Option = { name: string; description: string; schema: Scalar };
 const localeSchema = { type: 'string', enum: ['auto', 'en', 'zh'], default: 'auto' } as const;
 
+const languageSchema = { type: 'string', enum: languageOptions, description: 'Native language profile. Overrides locale when supplied.' } as const;
+const intensitySchema = { type: 'string', enum: cleanupIntensities } as const;
 const registerSchema = { type: 'string', enum: registers, default: 'general' } as const;
 const editorialRegisterSchema = { ...registerSchema, enum: editorialRegisters };
 const modeSchema = { type: 'string', enum: editorialModes, default: 'safe' } as const;
@@ -51,10 +56,10 @@ const ruleProperties = {
 
 export const mcpTools = [
   defineTool('audit_ai_tells', 'Audit AI tells', 'Find rule-based surface cues and formatting artifacts with precise offsets.',
-    object({ text: textSchema, locale: { ...localeSchema, description: 'Language filter for phrase and structure matches.' }, register: editorialRegisterSchema,
+    object({ text: textSchema, language: languageSchema, locale: { ...localeSchema, description: 'Language filter for phrase and structure matches.' }, register: editorialRegisterSchema,
       mode: modeSchema, zhVariant: { type: 'string', enum: zhVariants, default: 'auto' } }, ['text']),
-    ({ text, locale, register, mode, zhVariant }) => auditAiTells(text as string, locale as Locale, false, register as Register,
-      { mode: mode as EditorialMode, zhVariant: zhVariant as ZhVariant }), 'audit'),
+    ({ text, locale, register, mode, zhVariant, language }) => auditAiTells(text as string, locale as Locale, false, register as Register,
+      { mode: mode as EditorialMode, zhVariant: zhVariant as ZhVariant, language: language as LanguageOption }), 'audit'),
   tool('clean_invisible_chars', 'Clean invisible characters', 'Remove invisible copy artifacts and report code points and counts.', {
     name: 'normalizeQuotes', description: 'Straighten curly single and double quotation marks.',
     schema: { type: 'boolean', default: false },
@@ -67,16 +72,16 @@ export const mcpTools = [
     name: 'keepParagraphs', description: 'Keep paragraph breaks.',
     schema: { type: 'boolean', default: true },
   }, ({ text, keepParagraphs }) => stripAiMarkdown(text, keepParagraphs as boolean)),
-  tool('generate_humanize_prompt', 'Generate humanize prompt', 'Prepare line-referenced editing instructions using the cues actually present.', {
-    name: 'tone', description: 'Requested tone for the edited draft.',
-    schema: { type: 'string', enum: ['concise', 'editorial', 'casual', 'technical'], default: 'editorial' },
-  }, ({ text, tone }) => generateHumanizePrompt(text, tone as Tone)),
+  defineTool('generate_humanize_prompt', 'Generate humanize prompt', 'Prepare line-referenced editing instructions using the cues actually present.',
+    object({ text: textSchema, language: languageSchema, tone: {
+      type: 'string', enum: ['concise', 'editorial', 'casual', 'technical'], default: 'editorial', description: 'Requested tone for the edited draft.',
+    } }, ['text']), ({ text, tone, language }) => generateHumanizePrompt(text as string, tone as Tone, language as LanguageOption), 'audit'),
   defineTool('rewrite_ai_tells', 'Rewrite AI tells', 'Replace stock phrases and clean copy artifacts, with a before/after score and edit list.',
-    object({ text: textSchema, locale: localeSchema, register: registerSchema, stripMarkdown: { type: 'boolean', default: false },
+    object({ text: textSchema, locale: localeSchema, language: languageSchema, intensity: intensitySchema, register: registerSchema, stripMarkdown: { type: 'boolean', default: false },
       emDashReplacement: { type: 'string', enum: ['comma', 'hyphen', 'parens'], default: 'comma' },
       customRules: { type: 'array', maxItems: MAX_RULES, items: object(ruleProperties, ['find', 'replace']) } }, ['text']),
-    ({ text, locale, register, stripMarkdown, emDashReplacement, customRules }) => rewriteAiTells(text as string, {
-      locale: locale as Locale, register: register as Register, stripMarkdown: stripMarkdown as boolean, emDashReplacement: emDashReplacement as 'comma' | 'hyphen' | 'parens',
+    ({ text, locale, language, intensity, register, stripMarkdown, emDashReplacement, customRules }) => rewriteAiTells(text as string, {
+      locale: locale as Locale, language: language as LanguageOption, intensity: intensity as CleanupIntensity, register: register as Register, stripMarkdown: stripMarkdown as boolean, emDashReplacement: emDashReplacement as 'comma' | 'hyphen' | 'parens',
       customRules: customRules === undefined ? undefined : checkedRules(customRules, true),
     })),
   defineTool('check_style_guide', 'Check style guide', 'Match custom banned phrases with exact offsets and return a revised draft.',
@@ -85,21 +90,22 @@ export const mcpTools = [
     }, ['find']) }, caseSensitive: { type: 'boolean', default: false } }, ['text', 'rules']),
     ({ text, rules, caseSensitive }) => checkStyleGuide(text as string, checkedRules(rules), caseSensitive as boolean)),
   defineTool('analyze_readability_cadence', 'Analyze readability & cadence', 'Find repeated sentence starts, three-part lists and overlong paragraphs.',
-    object({ text: textSchema, locale: localeSchema }, ['text']),
-    ({ text, locale }) => analyzeReadabilityCadence(text as string, locale as Locale), 'audit'),
+    object({ text: textSchema, locale: localeSchema, language: languageSchema }, ['text']),
+    ({ text, locale, language }) => language === undefined ? analyzeReadabilityCadence(text as string, locale as Locale)
+      : auditMultilingualText(text as string, language as LanguageOption).cadence, 'audit'),
   defineTool('batch_audit_documents', 'Batch audit documents', 'Rank up to 10 documents and identify recurring clichés and priorities.',
     object({ documents: { type: 'array', minItems: 1, maxItems: 10, items: object({
       name: { type: 'string', minLength: 1, maxLength: 200 }, text: textSchema,
-    }, ['name', 'text']) }, locale: localeSchema }, ['documents']),
-    ({ documents, locale }) => batchAudit(documents as { name: string; text: string }[], locale as Locale)),
+    }, ['name', 'text']) }, locale: localeSchema, language: languageSchema }, ['documents']),
+    ({ documents, locale, language }) => batchAudit(documents as { name: string; text: string }[], locale as Locale, language as LanguageOption)),
   defineTool('build_editorial_prompt', 'Build editorial prompt', 'Prepare safe or deep editorial instructions with source-preservation checks and optional author voice metrics.',
-    object({ text: textSchema, locale: localeSchema, register: editorialRegisterSchema, mode: modeSchema,
+    object({ text: textSchema, locale: localeSchema, language: languageSchema, register: editorialRegisterSchema, mode: modeSchema,
       maxEdits: { type: 'integer', minimum: 1, maximum: 12, description: 'Maximum edits in deep mode. Defaults to five.' }, voiceSample: {
       type: 'string', maxLength: MAX_VOICE_SAMPLE_LENGTH, description: 'Optional author-approved writing sample. The prompt includes measured style traits only.',
     } }, ['text']),
-    ({ text, locale, register, voiceSample, mode, maxEdits }) => {
+    ({ text, locale, language, register, voiceSample, mode, maxEdits }) => {
       const source = text as string;
-      const audit = auditWriting(source, locale as Locale, [], register as Register, { mode: mode as EditorialMode });
+      const audit = auditWriting(source, locale as Locale, [], register as Register, { mode: mode as EditorialMode, language: language as LanguageOption });
       return { prompt: buildEditorialPrompt(source, audit, { voiceSample: voiceSample as string | undefined,
         mode: mode as EditorialMode, maxEdits: maxEdits as number | undefined }), language: audit.language, register: audit.register };
     }, 'audit'),
@@ -117,12 +123,18 @@ export const mcpTools = [
   defineTool('get_venue_editing_guide', 'Get venue editing guide', 'Get an opening rule, structural checks and preservation guidance for the intended venue.',
     object({ venue: { type: 'string', enum: venues }, locale: { type: 'string', enum: venueLocales, default: 'en' } }, ['venue']),
     ({ venue, locale }) => getVenueEditingGuide(venue as Venue, locale as VenueLocale), 'audit'),
+  defineTool('clarify_cleanup_goal', 'Clarify cleanup goal', 'Ask three short questions and recommend a local or read-only text editing workflow. No draft is required.',
+    object({ contentType: { type: 'string', enum: contentTypes }, language: languageSchema, intensity: intensitySchema }, []),
+    args => clarifyCleanupGoal(args as CleanupGoal), 'audit'),
+  defineTool('audit_multilingual_text', 'Audit multilingual text', 'Audit native writing cues and cadence in English, Chinese, Japanese, Spanish, French or German. Returns source spans and rewrite suggestions.',
+    object({ text: textSchema, language: { ...languageSchema, default: 'auto' }, register: editorialRegisterSchema, intensity: intensitySchema }, ['text']),
+    ({ text, language, register, intensity }) => auditMultilingualText(text as string, language as LanguageOption, register as Register, intensity as CleanupIntensity), 'audit'),
 ];
 
-function batchAudit(documents: { name: string; text: string }[], locale: Locale) {
+function batchAudit(documents: { name: string; text: string }[], locale: Locale, language?: LanguageOption) {
   const phrases = new Map<string, { count: number; documents: number }>();
   const ranked = documents.map(({ name, text }) => {
-    const audit = auditWriting(text, locale);
+    const audit = auditWriting(text, locale, [], 'general', language ? { language } : undefined);
     const unique = new Set<string>();
     for (const tell of audit.matches.filter(isCliché)) {
       const phrase = tell.text.toLowerCase().replaceAll('’', "'").replace(/[ \t]+/g, ' ');
@@ -201,7 +213,7 @@ export function runMcpTool(name: unknown, value: unknown) {
   if (tool.group === 'audit' && Object.hasOwn(tool.definition.inputSchema.properties, 'text') && (!isRecord(value) || !Object.hasOwn(value, 'text') || !validText(value.text))) {
     throw new InvalidArguments(`Text must be a string of up to ${MCP_MAX_TEXT.toLocaleString('en-US')} characters.`);
   }
-  return tool.run(validate(tool.definition.inputSchema, value) as Arguments);
+  return tool.run(validate(tool.definition.inputSchema, value === undefined && name === 'clarify_cleanup_goal' ? {} : value) as Arguments);
 }
 
 const promptInstructions: Record<string, string> = {
