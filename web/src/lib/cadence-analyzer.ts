@@ -1,3 +1,4 @@
+import type { AuditLanguage } from '../engine/language';
 import { auditAiTells, editorialProse, type Locale } from './ai-tell-engine';
 import { editorialSentences } from './editorial-sentences';
 import type { Register } from './editorial-rules';
@@ -9,8 +10,8 @@ export function analyzeReadabilityCadence(text: string, locale: Locale = 'auto')
   return cadenceFromRhythm(text, rhythm, locale);
 }
 
-export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale = 'auto', register: Register = 'general', protectedProse?: { text: string; start: number }[]) {
-  const segmenter = new Intl.Segmenter(locale === 'zh' ? 'zh' : 'en', { granularity: 'word' });
+export function cadenceFromRhythm(text: string, rhythm: ReturnType<typeof auditAiTells>['rhythm'], locale: Locale | AuditLanguage = 'auto', register: Register = 'general', protectedProse?: { text: string; start: number }[]) {
+  const segmenter = new Intl.Segmenter(locale === 'auto' ? 'en' : locale, { granularity: 'word' });
   const words = (value: string) => [...segmenter.segment(value)].filter(word => word.isWordLike);
   const prose = protectedProse ?? editorialProse(text, register);
   const proseSentences = prose.flatMap(part => editorialSentences(part.text, part.start)).filter(sentence => words(sentence.text).length);

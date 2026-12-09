@@ -180,3 +180,24 @@ test('the skill documents required cleanup around edits and limits the claims to
   assert.match(skillDoc, /cannot determine authorship/);
   assert.doesNotMatch(skillDoc, /(?:bypass|beat|evade) (?:GPTZero|Turnitin|AI detectors)|undetectable/iu);
 });
+
+test('audits and measures native language from the isolated CLI', () => {
+  const japanese = printed(run(['audit', '-', '--lang', 'ja'], 'さらに、図書館は重要な役割を果たしています。窓口で予約できる仕組みだ。'));
+  assert.equal(japanese.audit.language, 'ja');
+  assert.ok(japanese.audit.matches.some(match => match.ruleId === 'native-ja-register'));
+  assert.equal(japanese.cadence.unit, 'japanese-character');
+  const chinese = printed(run(['--stylometry', '-', '--lang', 'auto'], '四月開始延長圖書館開放時間。'.repeat(6)));
+  assert.equal(chinese.language, 'zh');
+  assert.equal(chinese.nativeCadence.status, 'ok');
+  assert.ok(chinese.nativeCadence.trigrams.repetitionRate > 0.9);
+  assert.notEqual(run(['audit', '-', '--lang', 'it'], 'A draft.').status, 0);
+});
+
+test('clarifies an editing workflow without opening or uploading a source', () => {
+  const defaults = printed(run(['--clarify']));
+  assert.deepEqual(defaults.missing, ['contentType', 'language', 'intensity']);
+  assert.equal(defaults.questions.length, 3);
+  const plan = printed(run(['--clarify', '--content-type', 'wechat', '--lang', 'auto', '--intensity', 'deep']));
+  assert.deepEqual(plan.route.arguments, { language: 'auto', register: 'social', mode: 'deep' });
+  assert.equal(plan.route.tool, 'build_editorial_prompt');
+});

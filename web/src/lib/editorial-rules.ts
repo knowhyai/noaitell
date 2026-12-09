@@ -1,3 +1,4 @@
+import { nativeStructures } from './native-rules';
 import { precisionRules } from './editorial-audit';
 import { chinese, chineseReviewPhrases, expandedChinese, expandedVocabulary, transitions, vocabulary } from './tell-lexicon';
 
@@ -172,7 +173,7 @@ export const structuralRules = [
     suggestion: 'Use headings that help readers scan the document. Keep emoji where they carry meaning.', guidanceZh: '用标题帮助读者浏览，只保留传递实际含义的 Emoji。' },
 ] as const satisfies readonly StructuralRule[];
 
-export type StructuralId = typeof structuralRules[number]['id'] | typeof precisionRules[number]['id'];
-export const structureById = Object.fromEntries([...structuralRules, ...precisionRules].map(rule => [rule.id, rule])) as Record<StructuralId, StructuralRule>;
+export type StructuralId = typeof structuralRules[number]['id'] | typeof precisionRules[number]['id'] | typeof nativeStructures[number]['id'];
+export const structureById = Object.fromEntries([...structuralRules, ...precisionRules, ...nativeStructures].map(rule => [rule.id, rule])) as Record<StructuralId, StructuralRule>;
 
 export const editorialRules = { lexical: lexicon, expandedLexical: expandedLexicon, structural: structuralRules } as const;

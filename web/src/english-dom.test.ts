@@ -21,7 +21,7 @@ function assertEnglishUI(doc: Document) {
   const clone = doc.querySelector('#app')!.cloneNode(true) as HTMLElement;
   // User text stays verbatim in these source/result surfaces, including the CJK
   // demonstration in example 3. It is never treated as translatable UI copy.
-  clone.querySelectorAll('textarea, #backdrop, #xray-output, .result-body, [data-source-text]').forEach(el => {
+  clone.querySelectorAll('textarea, #backdrop, #xray-output, .result-body, [data-source-text], #editorial-language, .sample-menu [data-example]').forEach(el => {
     if (el.id === 'xray-output') el.querySelectorAll('[title], [aria-label], [data-xray-detail]').forEach(mark => {
       for (const name of ['title', 'aria-label', 'data-xray-detail']) expect(mark.getAttribute(name) ?? '').not.toMatch(han);
     });

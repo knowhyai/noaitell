@@ -1,3 +1,6 @@
+import './editorial-workbench.css';
+import { bindCleanupGuide } from './cleanup-guide';
+import { contentLabels, intensityLabels, languageLabels } from './lib/cleanup-goal';
 import { MCP_SERVER, MCP_VERSIONS, mcpTools, runMcpTool } from './lib/mcp-tools';
 import { auditSamples, copyText } from './tell-workbench';
 
@@ -33,6 +36,7 @@ function renderGroup(group: string) {
 }
 
 const labels: Record<string, string> = {
+  language: 'Native language', contentType: 'Content type', intensity: 'Cleanup intensity',
   locale: 'Language', register: 'Register', stripMarkdown: 'Strip Markdown', emDashReplacement: 'Em dash replacement',
   customRules: 'Custom rules (JSON, optional)', rules: 'Style rules (JSON)', caseSensitive: 'Case sensitive',
   normalizeQuotes: 'Normalize quotes', keepParagraphs: 'Keep paragraphs', tone: 'Tone', replacement: 'Replacement',
@@ -63,8 +67,10 @@ function renderOption() {
       label.prepend(control, ' ');
     } else if (schema.type === 'string' && schema.enum) {
       const field = document.createElement('select');
-      schema.enum.forEach(value => field.add(new Option(value.replaceAll('-', ' '), value)));
-      field.value = schema.default ?? schema.enum[0];
+      const choices: Record<string, Record<string, string>> = { language: languageLabels, contentType: contentLabels, intensity: intensityLabels };
+      if (!schema.default && !definition.inputSchema.required.includes(name)) field.add(new Option('Use default', ''));
+      schema.enum.forEach(value => field.add(new Option(choices[name]?.[value] ?? value.replaceAll('-', ' '), value)));
+      field.value = schema.default ?? field.options[0].value;
       control = field;
     } else if (schema.type === 'integer') {
       const field = document.createElement('input');
@@ -99,6 +105,7 @@ function renderOption() {
 
 function argumentsForSample() {
   switch (selectedTool().definition.name) {
+    case 'clarify_cleanup_goal': return {};
     case 'batch_audit_documents': return { documents: sampleDocuments };
     case 'extract_voice_card': return { samples: sampleVoice };
     case 'get_venue_editing_guide': return { venue: 'pr-review' };
@@ -117,7 +124,7 @@ function localArguments() {
       if (control.value.trim()) args[name] = properties[name].type === 'string' ? control.value : parseJson(control.value, labels[name]);
     } else if (control instanceof HTMLInputElement && control.type === 'number') {
       if (control.value) args[name] = control.valueAsNumber;
-    } else {
+    } else if (!(control instanceof HTMLSelectElement) || control.value) {
       args[name] = control instanceof HTMLInputElement ? control.checked : control.value;
     }
   }
@@ -155,6 +162,21 @@ function show(result: unknown, message: string) {
 function clearResult() { output.textContent = 'Tool results appear here.'; status.textContent = ''; }
 source.value = sample;
 renderGroup('audit');
+const guideSlot = document.querySelector<HTMLElement>('[data-cleanup-guide]');
+if (guideSlot) bindCleanupGuide(guideSlot, {}, plan => {
+  if (plan.route.input === 'local image') { window.location.assign(plan.route.href); return; }
+  const tool = mcpTools.find(({ definition }) => definition.name === plan.route.tool);
+  if (!tool) return;
+  renderGroup(tool.group);
+  select.value = tool.definition.name;
+  renderOption();
+  for (const [key, value] of Object.entries(plan.route.arguments)) {
+    const field = optionSlot.querySelector<HTMLSelectElement>(`[data-argument="${key}"]`);
+    if (field) field.value = value;
+  }
+  status.textContent = 'Settings applied. Run locally when your draft is ready.';
+  select.focus();
+});
 groups.forEach(button => button.onclick = () => renderGroup(button.dataset.mcpGroup!));
 select.addEventListener('change', renderOption);
 source.addEventListener('input', () => { if (sourceKind) drafts[sourceKind] = source.value; clearResult(); });

@@ -33,6 +33,7 @@ export function mcpMarkup() {
         <button type="button" data-mcp-group="audit" aria-pressed="true">Audit &amp; Inspect</button>
         <button type="button" data-mcp-group="rewrite" aria-pressed="false">Rewrite &amp; Batch</button>
       </div>
+      <div data-cleanup-guide></div>
       <div class="mcp-inputs"><label for="mcp-tool">Tool</label><select id="mcp-tool"></select><div data-mcp-option></div>
       <label for="mcp-text">Source text</label><textarea id="mcp-text"></textarea>
       <p class="muted" data-mcp-description></p><div class="mcp-actions"><button type="button" class="primary" data-mcp-run>Run locally</button>

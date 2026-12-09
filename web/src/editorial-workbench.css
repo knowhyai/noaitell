@@ -153,3 +153,27 @@ body.flagship-page, body.growth-page, body:has(.skill-install) {
 .file-inspection summary { cursor: pointer; color: var(--accent); }
 .file-inspection ul { margin: 0.4rem 0; padding-inline-start: 1.25rem; }
 .file-inspection li { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.language-pill select { min-block-size: 44px; border-radius: 999px; }
+.cleanup-guide { margin-block: 4px; min-inline-size: 0; }
+.cleanup-guide summary {
+  display: list-item;
+  min-block-size: 44px;
+  padding: 12px 4px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cleanup-guide-body {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cleanup-guide-body label { flex-basis: 100%; }
+.cleanup-guide-body select { min-block-size: 44px; max-inline-size: 100%; }
+.cleanup-guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cleanup-guide-actions button { min-block-size: 44px; }

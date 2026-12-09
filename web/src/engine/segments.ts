@@ -1,7 +1,10 @@
 import type { Language, Segment } from './types';
 import { bareUrlRanges, markdownLinks, type MarkdownLink } from './links';
 
-export function detectLanguage(text: string): Language {
+export { detectLanguage } from './language';
+
+// Legacy segmentation preserves the low-level cleanup rules and offsets.
+export function legacyLanguage(text: string): Language {
   const chinese = text.match(/[\u3400-\u9fff]/g)?.length || 0;
   const latin = text.match(/\p{Script=Latin}/gu)?.length || 0;
   return chinese > latin ? 'zh' : 'en';
@@ -17,7 +20,7 @@ export function segment(text: string): Segment[] {
   const push = (start: number, end: number, excluded = false, kind?: Segment['kind'], codeStyle?: Segment['codeStyle']) => {
     if (end > start) {
       const value = text.slice(start, end);
-      parts.push({ start, end, text: value, language: detectLanguage(value), excluded, kind, codeStyle });
+      parts.push({ start, end, text: value, language: legacyLanguage(value), excluded, kind, codeStyle });
     }
   };
   while ((match = opening.exec(text))) {
@@ -63,7 +66,7 @@ export function sentences(text: string, offset: number): Array<{ text: string; s
   let start = 0, next = 0;
   const push = (end: number) => {
     const value = text.slice(start, end);
-    if (value.trim()) result.push({ text: value, start: offset + start, language: detectLanguage(value) });
+    if (value.trim()) result.push({ text: value, start: offset + start, language: legacyLanguage(value) });
     start = end;
   };
   for (let i = 0; i < text.length; i++) {

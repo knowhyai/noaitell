@@ -1,11 +1,12 @@
+import { clarifyCleanupGoal, cleanupIntensities, contentTypes, type CleanupGoal, type ContentType, type CleanupIntensity } from '../../web/src/lib/cleanup-goal';
 import { openSync, fstatSync, readFileSync, closeSync, writeFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { cadenceFromRhythm } from '../../web/src/lib/cadence-analyzer';
-import { clean, defaultOptions } from '../../web/src/engine';
+import { clean, defaultOptions, detectLanguage, isLanguageOption, languageOptions, type LanguageOption } from '../../web/src/engine';
 import { buildEditorialPrompt } from '../../web/src/lib/editorial-prompt';
 import { editorialRegisters, isRegister } from '../../web/src/lib/editorial-rules';
-import { auditWriting } from '../../web/src/lib/rewrite-engine';
+import { auditWriting, rewriteAiTells } from '../../web/src/lib/rewrite-engine';
 import { cleanDocx, readDocx } from '../../web/src/lib/docx-cleaner';
 import { inspectImageMetadata, stripImageMetadata, type StripMode } from '../../web/src/lib/image-metadata';
 import { editorialModes, protectedEditorialProse, zhVariants, type EditorialMode, type ZhVariant } from '../../web/src/lib/editorial-audit';
@@ -15,13 +16,15 @@ import { antiFakeVoice, layerA } from './layer-a';
 import { gaugeNote, measureStylometry, stylometryDelta } from './stylometry';
 import { MAX_VOICE_SAMPLE_LENGTH } from '../../web/src/lib/voice-fingerprint';
 
+const langUsage = `[--lang ${languageOptions.join('|')}]`;
 const commands = [
-  `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join('|')}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>]`,
+  `--clarify [--content-type ${contentTypes.join('|')}] ${langUsage} [--intensity ${cleanupIntensities.join('|')}]`,
+  `audit <draft.md|draft.txt|draft.docx|-> [--register <${editorialRegisters.join('|')}>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] [--prompt] [--voice-sample <file>] ${langUsage}`,
   'voice-card <sample1.md> [sample2.md ...] [--locale auto|en|zh] [--ban <phrase> ...]',
   'layer-a <draft.md|draft.txt|draft.docx> <new-output>',
-  '--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]',
-  '--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant]',
-  'clean <draft.md|draft.txt|draft.docx> <new-output>',
+  `--stylometry <draft.md|draft.txt|draft.docx|-> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] ${langUsage}`,
+  `--compare <before> <after> [--register <register>] [--mode safe|deep] [--zh-variant auto|zh-Hans|zh-Hant] ${langUsage}`,
+  `clean <draft.md|draft.txt|draft.docx> <new-output> ${langUsage}`,
   'image-inspect <image>',
   'image-strip <ai-c2pa|gps|all> <image> <new-output>',
 ];
@@ -62,16 +65,16 @@ function openDocx(bytes: Uint8Array) {
   return readDocx(bytes, adapter);
 }
 
-function printAudit(text: string, { register, prompt, mode, zhVariant }: ReturnType<typeof auditOptions>, voiceSample?: string) {
-  const audit = auditWriting(text, 'auto', [], register, { mode, zhVariant });
+function printAudit(text: string, { register, prompt, mode, zhVariant, language }: ReturnType<typeof auditOptions>, voiceSample?: string) {
+  const audit = auditWriting(text, 'auto', [], register, { mode, zhVariant, language: language ?? 'auto' });
   if (prompt) {
     const workflow = audit.language === 'zh'
       ? '对已通过第一遍本地 Layer A 清理的正文执行编辑。编辑完成后，须再次用本地 layer-a 命令处理改稿，并用 --compare 复核后再交付。仅用于编辑与格式卫生。'
       : 'Edit the source that has already passed local Layer A cleanup. After rewriting, run the local layer-a command again and verify the derivative with --compare before delivery. Use this workflow for editorial and formatting hygiene.';
-    console.log([antiFakeVoice[audit.language], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join('\n\n'));
+    console.log([antiFakeVoice[audit.language === 'zh' ? 'zh' : 'en'], workflow, buildEditorialPrompt(text, audit, { voiceSample, mode })].join('\n\n'));
   }
   else {
-    const cadence = cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
+    const cadence = audit.nativeCadence ? { ...audit.rhythm, ...audit.nativeCadence } : cadenceFromRhythm(text, audit.rhythm, audit.language, register, protectedEditorialProse(text).prose);
     console.log(JSON.stringify({ audit, cadence }));
   }
 }
@@ -82,8 +85,13 @@ function auditOptions(args: string[]) {
   let zhVariant: ZhVariant | undefined;
   let prompt = false;
   let voiceFile: string | undefined;
+  let language: LanguageOption | undefined;
   for (let index = 0; index < args.length; index++) {
-    if (args[index] === '--register' && register === undefined) {
+    if (args[index] === '--lang' && language === undefined) {
+      const value = args[++index];
+      if (!isLanguageOption(value)) throw new Error(`Expected ${langUsage}.`);
+      language = value;
+    } else if (args[index] === '--register' && register === undefined) {
       const value = args[++index];
       if (!isRegister(value)) throw new Error(`Expected --register <${editorialRegisters.join('|')}>.`);
       register = value;
@@ -105,7 +113,7 @@ function auditOptions(args: string[]) {
       throw new Error('Invalid audit option. Run with --help.');
     }
   }
-  return { register: register ?? 'general', mode: mode ?? 'safe', zhVariant: zhVariant ?? 'auto', prompt: prompt || voiceFile !== undefined, voiceFile } as const;
+  return { register: register ?? 'general', mode: mode ?? 'safe', zhVariant: zhVariant ?? 'auto', prompt: prompt || voiceFile !== undefined, voiceFile, language } as const;
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -138,11 +146,11 @@ async function stylometryCommand(command: '--stylometry' | '--compare', args: st
   const [first, last] = args;
   const comparing = command === '--compare';
   if (!first || comparing && (!last || first === '-' || last === '-')) throw new Error('Expected draft input. Run with --help.');
-  const { register, mode, zhVariant, prompt } = auditOptions(args.slice(comparing ? 2 : 1));
+  const { register, mode, zhVariant, prompt, language } = auditOptions(args.slice(comparing ? 2 : 1));
   if (prompt) throw new Error('Prompt and voice-sample options are only available with audit.');
   const before = await readDraft(first, !comparing);
-  const settings = { register, mode, zhVariant };
-  const measure = (draft: typeof before) => measureStylometry(draft.text, register, { mode, zhVariant });
+  const settings = { register, mode, zhVariant, ...(language ? { language } : {}) };
+  const measure = (draft: typeof before) => measureStylometry(draft.text, register, { mode, zhVariant, language });
   if (!comparing) {
     console.log(JSON.stringify({ ...measure(before), settings }));
     return;
@@ -182,11 +190,24 @@ async function localVoiceCard(args: string[]) {
   console.log(JSON.stringify(extractVoiceCard(samples, locale, extraBans)));
 }
 
+function clarifyCommand(args: string[]) {
+  const input: CleanupGoal = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = args.slice(i, i + 2);
+    if (flag === '--content-type' && !input.contentType && contentTypes.includes(value as ContentType)) input.contentType = value as ContentType;
+    else if (flag === '--lang' && !input.language && isLanguageOption(value)) input.language = value;
+    else if (flag === '--intensity' && !input.intensity && cleanupIntensities.includes(value as CleanupIntensity)) input.intensity = value as CleanupIntensity;
+    else throw new Error('Invalid clarification option. Run with --help.');
+  }
+  console.log(JSON.stringify(clarifyCleanupGoal(input)));
+}
+
 async function run([command, ...args]: string[]) {
   if (command === '--help' && args.length === 0) {
     console.log(commands.map(usage => 'node noaitell.mjs ' + usage).join('\n'));
     return;
   }
+  if (command === '--clarify') return clarifyCommand(args);
   if (command === 'voice-card') return localVoiceCard(args);
   if (command === '--stylometry' || command === '--compare') return stylometryCommand(command, args);
   if (command === 'layer-a' && args.length === 2) {
@@ -214,7 +235,7 @@ async function run([command, ...args]: string[]) {
     console.log(JSON.stringify(inspectImageMetadata(await readInput(args[0], 50_000_000))));
     return;
   }
-  if ((command === 'audit' && args.length >= 1) || (command === 'clean' && args.length === 2)) {
+  if ((command === 'audit' && args.length >= 1) || (command === 'clean' && (args.length === 2 || args.length === 4 && args[2] === '--lang' && isLanguageOption(args[3])))) {
     const [file] = args;
     const draft = await readDraft(file, command === 'audit');
     if (command === 'audit') {
@@ -227,12 +248,20 @@ async function run([command, ...args]: string[]) {
     }
     const destination = args[1];
     if (extname(destination).toLowerCase() !== draft.extension) throw new Error('Keep the original file extension.');
+    const language = args[3] as LanguageOption | undefined;
+    const selected = language === 'auto' ? detectLanguage(protectedEditorialProse(draft.text).prose.map(part => part.text).join(' ')) : language;
     if (draft.word) {
-      const options = { rewriteClichés: false };
+      const options = { rewriteClichés: false, language: selected };
       const { bytes: cleaned, ...report } = cleanDocx(draft.word, options, wordSerializer, wordTimestamp);
       output(destination, cleaned);
       console.log(JSON.stringify(report));
     } else {
+      if (selected && selected !== 'en') {
+        const { cleanedText, ...report } = rewriteAiTells(draft.text, { language: selected, rewriteClichés: false });
+        output(destination, cleanedText);
+        console.log(JSON.stringify(report));
+        return;
+      }
       const { text, ...report } = clean(draft.text, {
         ...defaultOptions, plainText: false, markdown: false, whitespace: false, tracking: false, typography: true,
       });

@@ -41,7 +41,7 @@ ${has ? editorialPanel() : ''}
 <footer class="privacy">检测与清理全部在本机完成，文本不会离开设备；不判断文本由谁写成，不构成「真人证明」。</footer>`;
 if(hadFocus){const e=document.querySelector<HTMLTextAreaElement>('#editor'); e?.focus(); e?.setSelectionRange(caret,caret);}
 renderHighlighted(); bind(); }
-function scan(){analysis=analyze(original,ignored);editorialAudit=auditWriting(original,'auto',[],register);stale=false;render();}
+function scan(){analysis=analyze(original,ignored);editorialAudit=auditWriting(original,'auto',[],register,{language:'auto'});stale=false;render();}
 function doClean(high=false){const copy={...opts};if(high){copy.typography=false;copy.homoglyph=true;}result=clean(original,copy).text;preview=true;render();}
 function bind(){
 document.querySelector<HTMLSelectElement>('#editorialRegister')?.addEventListener('change', event => {

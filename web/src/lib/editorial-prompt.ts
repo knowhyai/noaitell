@@ -1,3 +1,4 @@
+import type { AuditLanguage } from '../engine/language';
 import type { EditorialMode } from './editorial-audit';
 import { getVenueEditingGuide, type Venue } from './venue-guide';
 import type { auditWriting } from './rewrite-engine';
@@ -6,7 +7,7 @@ import { extractVoiceFingerprint, type VoiceFingerprint } from './voice-fingerpr
 
 type Audit = ReturnType<typeof auditWriting> | ReturnType<typeof import('./ai-tell-engine').auditAiTells>;
 
-function voiceAnchor(voice: VoiceFingerprint, zh: boolean, sourceLanguage: 'en' | 'zh') {
+function voiceAnchor(voice: VoiceFingerprint, zh: boolean, sourceLanguage: AuditLanguage) {
   const [min, max] = voice.sentenceLengthRange;
   const short = Math.round(100 * voice.shortSentenceRatio);
   const dashes = voice.dashesPer100Units.toFixed(1);
@@ -31,7 +32,7 @@ function voiceAnchor(voice: VoiceFingerprint, zh: boolean, sourceLanguage: 'en' 
 export { extractVoiceFingerprint } from './voice-fingerprint';
 
 export function buildEditorialPrompt(text: string, audit: Audit,
-  options: { language?: 'en' | 'zh'; voiceSample?: string; voiceFingerprint?: VoiceFingerprint | null; mode?: EditorialMode; maxEdits?: number } = {}) {
+  options: { language?: AuditLanguage; voiceSample?: string; voiceFingerprint?: VoiceFingerprint | null; mode?: EditorialMode; maxEdits?: number } = {}) {
   const zh = (options.language ?? audit.language) === 'zh';
   const voice = options.voiceFingerprint ?? (options.voiceSample ? extractVoiceFingerprint(options.voiceSample) : null);
   const enhanced = options.mode !== undefined;
@@ -51,7 +52,7 @@ export function buildEditorialPrompt(text: string, audit: Audit,
     const evidence = match.codePoint ?? match.text;
     const key = match.category === 'structural' ? match.ruleId! : `${match.category}:${evidence.toLowerCase()}`;
     const rule = match.category === 'structural' ? structureById[match.ruleId as StructuralId] : undefined;
-    const guidance = zh
+    const guidance = match.ruleId?.startsWith('native-') ? match.suggestion : zh
       ? (rule?.guidanceZh ?? (rule ? rule.suggestion :
         match.category === 'invisible' ? '核查并清理意外混入的字符。' :
         match.category === 'punctuation' ? '检查该标点是否有助于阅读。' :
@@ -82,6 +83,9 @@ export function buildEditorialPrompt(text: string, audit: Audit,
     ? [zh ? `显示 ${hints.length} 类优先线索，共 ${groups.size} 类。` : `Showing ${hints.length} of ${groups.size} cue groups.`]
     : [];
   const source = JSON.stringify(text);
+  const outputLanguage = { ja: '原文と同じ日本語で推敲してください。', es: 'Redacta la revisión en español y conserva la variedad del original.',
+    fr: 'Révisez le texte en français en respectant la variété du texte source.', de: 'Verfassen Sie die Überarbeitung auf Deutsch und behalten Sie die Sprachvariante des Originals bei.' };
+  const nativeInstruction = audit.language in outputLanguage ? [outputLanguage[audit.language as keyof typeof outputLanguage]] : [];
   if (deep) {
     const venue: Venue = audit.register === 'general' ? 'editorial' : audit.register === 'technical' ? 'tech-article' : audit.register;
     const guide = getVenueEditingGuide(venue, zh ? audit.zhVariant ?? 'zh-Hans' : 'en');
@@ -97,7 +101,7 @@ export function buildEditorialPrompt(text: string, audit: Audit,
       `原稿（JSON 字符串）：
 ${source}`,
     ] : [
-      `Three-Pass Editorial Rewrite · ${preset.label}`, lock, ...anchor,
+      `Three-Pass Editorial Rewrite · ${preset.label}`, lock, ...nativeInstruction, ...anchor,
       `Pass 1 — Venue & Structure. ${guide.openingRule} Check for ${guide.structuralTraps.join(', ')}. Preserve ${guide.preservationWhitelist.join(', ')}. Remove throat-clearing, empty transitions, and moralizing endings where present. List [Author detail needed] interview questions where evidence is missing.`,
       ...gaps,
       `Pass 2 — Surgical Prose & Rhythm. Choose the highest-impact edits (usually 3–5, up to ${maxEdits}). Edit fewer when the evidence supports fewer.`,
@@ -122,7 +126,7 @@ ${source}`,
     `原稿（JSON 字符串）：\n${source}`,
   ] : [
     `Two-Pass Editorial Rewrite · ${preset.label}`,
-    preset.en,
+    preset.en, ...nativeInstruction,
     ...(enhanced ? [lock] : []),
     ...anchor,
     'Pass 1 — Edit the observed cues below where they impair the writing. Keep the author’s voice, language and intent. Do not invent facts, examples, quotations or data. Preserve exact terminology. Keep code blocks, inline code, links, citations and quoted text verbatim.',
