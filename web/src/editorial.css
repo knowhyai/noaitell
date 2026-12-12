@@ -93,3 +93,10 @@
   .editorial-card h3 { font-size: 19px; }
   .editorial-content .editorial-card { padding: 15px; }
 }
+
+@media (max-width: 740px) {
+  .guide-layout:has(.guide-prose > a[lang]) .guide-rail { order: 1; }
+}
+.guide-prose > a[lang] { display: inline-block; padding: 8px 0; }
+.guide-prose > a[lang] + h2 { margin-top: 8px; }
+.guide-prose:has(> a[lang]) td:last-child { background: color-mix(in srgb, var(--tell-insert-bg) 50%, var(--card)); }

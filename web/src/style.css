@@ -1747,7 +1747,7 @@ input[type='email'] {
 .tell-text { padding: 13px 16px; min-height: 230px; max-height: 450px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 button.tell-mark, button.tell-mark:hover:not(:disabled) {
   display: inline; font: inherit; border: 0; min-height: 0; min-width: 0; padding: 0 1px; border-radius: 3px;
-  background: var(--mark); color: var(--mark-ink); white-space: normal; overflow-wrap: anywhere;
+  background: var(--mark); color: var(--mark-ink); text-align: start; white-space: normal; overflow-wrap: anywhere;
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
 button.tell-mark.invisible, button.tell-mark.invisible:hover:not(:disabled) { font: 600 11px/1.4 var(--mono); padding: 2px 4px; white-space: nowrap; }
@@ -1992,4 +1992,50 @@ button.tell-mark { transition: none; }
 @media (max-width: 480px) {
   .local-panel-body form { grid-template-columns: minmax(0, 1fr); }
   .local-panel-body form button { justify-self: start; }
+}
+
+.voice-proof {
+  margin: 14px 0;
+  padding: 14px;
+  background: color-mix(in srgb, var(--tell-insert-bg) 46%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--tell-insert-ink) 24%, transparent);
+  border-radius: 10px;
+  font: 400 14px/1.5 var(--font);
+  overflow-wrap: anywhere;
+}
+.voice-proof h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 600 16px/1.35 var(--font);
+}
+.voice-proof h3 b, .proof-marks mark {
+  padding: 3px 8px;
+  border-radius: 6px;
+  color: var(--tell-insert-ink);
+  background: var(--tell-insert-bg);
+}
+.voice-proof dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 12px 0 4px;
+  font-size: 13px;
+}
+.voice-proof dl div { display: flex; justify-content: space-between; gap: 4px; }
+.voice-proof dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-proof p { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.voice-proof summary { padding: 10px 0; cursor: pointer; font-weight: 600; }
+.voice-proof summary:hover { color: var(--accent); }
+.voice-proof details { border-top: 1px solid var(--border); }
+.voice-proof ol { margin: 0; padding-left: 20px; }
+.voice-proof li { margin-bottom: 10px; }
+.voice-proof a { display: inline-block; padding-top: 8px; color: var(--accent); }
+.proof-marks { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 10px; }
+.proof-marks mark { max-width: 100%; }
+
+@media (min-width: 1000px) {
+  .voice-proof dl { grid-template-columns: 1fr; }
 }

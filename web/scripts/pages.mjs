@@ -202,7 +202,7 @@ export function renderPage(p, pages = modulePages, locales = moduleLocales) {
  // Freeze the existing payment and policy documents, including their related-guide list.
  const protectedPage = ['pricing', 'refund', 'terms', 'privacy'].includes(p.slug);
  const growthNavigation = !protectedPage && !p.editorial && !p.editorialHub && !trustLinks.has(p.slug) && pages.some(q => q.growth);
- const htmlLang = esc(p.localeConf?.htmlLang ?? 'en');
+ const htmlLang = esc(p.articleLanguage ?? p.localeConf?.htmlLang ?? 'en');
  const noindex = p.localeConf?.indexable === false ? '<meta name="robots" content="noindex">' : '';
  const alternates = alternatesFor(p, localeGroups(pages, locales)).map(a => `<link rel="alternate" hreflang="${esc(a.hreflang)}" href="${esc(a.href)}">`).join('');
  const switcher = renderLangSwitcher(p, locales, pages);

@@ -66,7 +66,8 @@ describe('golden editorial evaluations', () => {
   });
 
   it('uses deep mode for English opener, abstract claims, author questions and ending', () => {
-    expect(audit(deepEn)).toMatchObject({ score: 0, authorGaps: [] });
+    expect(ids(audit(deepEn))).toEqual(['editorial-opener', 'editorial-ending']);
+    expect(audit(deepEn).authorGaps).toEqual([]);
     const deep = audit(deepEn, { mode: 'deep' });
     expect(ids(deep)).toEqual(['editorial-opener', 'abstract-claim-cluster', 'editorial-ending']);
     expect(deep.authorGaps).toEqual([expect.objectContaining({ line: 1, text: abstract, prompt: expect.stringContaining('[Author detail needed:') })]);

@@ -177,8 +177,9 @@ describe('Chinese editorial regression cases', () => {
     expect(auditWriting('你平时最头疼哪一个？请先核查订单记录。', 'zh').matches.some(match => match.ruleId === 'zh-engagement')).toBe(false);
   });
 
-  it('finds all eight Chinese phrases and scores a covered one only once', () => {
-    const phrases = ['说实话', '先把结论放最前面', '换句话说', '值得关注的是', '范式转移', '护城河', '打破壁垒', '重塑生态'];
+  it('finds seven Chinese phrases while preserving honest caveats and scores a covered one only once', () => {
+    expect(auditWriting('说实话', 'zh').score).toBe(0);
+    const phrases = ['先把结论放最前面', '换句话说', '值得关注的是', '范式转移', '护城河', '打破壁垒', '重塑生态'];
     for (const phrase of phrases) expect(auditWriting(phrase, 'zh').matches[0]?.text).toBe(phrase);
     const overlapping = auditWriting('这不是护城河，而是连续交付后的结果。', 'zh');
     expect(overlapping.matches.find(match => match.text === '护城河')?.coveredBy).toBe('zh-contrast');

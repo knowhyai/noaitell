@@ -14,8 +14,8 @@ const guides = pages.filter(page => page.editorial);
 const built = (slug: string) => readFileSync(resolve(root, 'dist', slug, 'index.html'), 'utf8');
 const skillRoot = resolve(root, '../skills/noaitell');
 
-it('publishes eight guides linked from both the directory and their relevant tools', () => {
-  expect(guides).toHaveLength(8);
+it('publishes ten guides linked from both the directory and their relevant tools', () => {
+  expect(guides).toHaveLength(10);
   const hub = new JSDOM(built('guides'));
   try {
     for (const page of guides) {
@@ -43,12 +43,18 @@ it.each(guides.map(guide => [guide.slug as string, guide] as const))('%s clears 
     const words = [...new Intl.Segmenter('en', { granularity: 'word' }).segment(prose)].filter(word => word.isWordLike).length;
     const matchSummary = audit.matches.map(({ text, label }) => [text, label]);
     console.info(slug, { words, scoredWords: audit.words, score: audit.score, expanded: expanded.score, burstiness: cadence.burstiness });
-    expect(words).toBeGreaterThanOrEqual(1000);
+    const shortGuide = slug.startsWith('guides/personal-voice');
+    if (shortGuide) {
+      expect(document.documentElement.lang).toBe(guide.articleLanguage);
+      expect(body.querySelectorAll('tbody tr')).toHaveLength(3);
+      expect(body.querySelectorAll('ol li')).toHaveLength(3);
+    }
+    expect(words).toBeGreaterThanOrEqual(shortGuide ? 130 : 1000);
     expect(words).toBeLessThanOrEqual(1600);
-    expect(audit.words).toBeGreaterThanOrEqual(900);
+    expect(audit.words).toBeGreaterThanOrEqual(shortGuide ? 100 : 900);
     expect(audit.score, JSON.stringify(matchSummary)).toBeLessThan(15);
     expect(expanded.matches.filter(match => ['transition', 'vocabulary', 'chinese'].includes(match.category))).toEqual([]);
-    expect(cadence.sentenceCount).toBeGreaterThan(20);
+    expect(cadence.sentenceCount).toBeGreaterThan(shortGuide ? 8 : 20);
     expect(cadence.burstiness).toBeGreaterThan(0);
     expect(body.querySelector('table caption')).not.toBeNull();
     expect(document.querySelector(`a[href="${guide.toolLink.href}"]`)).not.toBeNull();

@@ -1,0 +1,16 @@
+<a href="/guides/personal-voice-zh/" lang="zh-Hans">简体中文 ↗</a>
+<h2 id="comparison">Put the test back in the sentence</h2>
+<table><caption>Illustrative release notes with fictional timings</caption>
+<thead><tr><th>Polished draft</th><th>With first-hand detail</th></tr></thead>
+<tbody><tr><td>The update improved checkout speed.</td><td>On the same phone, I timed checkout at 3.2 seconds before the patch and 2.6 seconds after it.</td></tr>
+<tr><td>The consensus favors shipping.</td><td>I think we should wait. My test skipped the payment callback.</td></tr>
+<tr><td>The launch was delayed.</td><td>I postponed Friday’s launch because a retry created two orders.</td></tr></tbody></table>
+<h2 id="link">Could a reader explain the failure?</h2>
+<p>A perfect benchmark and a broken checkout can coexist. A reader needs to know which path the test exercised. Check the script before joining those claims.</p>
+<blockquote>Our benchmark simulated successful payments only, so it missed duplicate orders after a timeout.</blockquote>
+<p>Still investigating? Write “I don’t know which step triggered the retry.” That caveat tells the next engineer where to start.</p>
+<h2 id="review">Three checks before publishing</h2>
+<ol><li>Compare the figure, unit and version with the original log. Get permission before quoting a colleague.</li>
+<li>Underline each personal judgment. Would removing “I think” make one engineer’s opinion sound like a team decision?</li>
+<li>Read the last line aloud. Give readers a next step they can follow. Try “I’ll rerun the timeout test on Monday” if that is your plan.</li></ol>
+<p>Open Personal Voice &amp; First-Hand Proof in the <a href="/ai-tell-checker/">local workbench</a>. Treat highlights as places to check against your notes. The tool cannot verify their truth.</p>

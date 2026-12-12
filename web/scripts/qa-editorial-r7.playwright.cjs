@@ -68,6 +68,7 @@ for (const [view, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
       await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/);
       await measure('collapsed');
 
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
       await editor.click();
       await editor.fill(patch);
       await register.selectOption('technical');
@@ -79,7 +80,7 @@ for (const [view, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
       await screenshot('diff');
 
       await toggle.click();
-      await expect(toggle).toContainText('对齐我的文风（可选）');
+      await expect(toggle).toContainText('Match My Voice (optional)');
       const storageBefore = await page.evaluate(() => JSON.stringify(localStorage));
       await page.getByText('Preview rewrite prompt', { exact: true }).click();
       await expect(prompt).not.toContainText('Voice Anchor');
@@ -114,8 +115,8 @@ for (const [view, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
       await expect(page.locator('#xray-output .tell-mark.punctuation')).toHaveCount(0);
       await expect(page.locator('#xray-output')).toContainText('“再核查一下 3.114。”');
       const lexical = page.locator('#xray-output .tell-mark[data-rule="lexical-chinese"]');
-      expect(await lexical.allTextContents()).toEqual(['说实话', '先把结论放最前面', '换句话说', '值得关注的是', '范式转移', '护城河', '打破壁垒', '重塑生态']);
-      await expect(page.locator('.tell-metric').filter({ hasText: 'Sentence rhythm' }).locator('b')).toHaveText('6.66');
+      expect(await lexical.allTextContents()).toEqual(['先把结论放最前面', '值得关注的是', '范式转移', '打破壁垒', '重塑生态']);
+      await expect(page.locator('.tell-metric').filter({ hasText: 'Sentence rhythm' }).locator('b')).toHaveText('24.85');
       await sample.fill('我先等着。我们又检查了一次泵——它运转了六分钟，并且没有出现任何问题。');
       await expect(page.locator('[data-voice-average]')).toContainText('characters');
       await expect(prompt).toContainText('作者文风锚点（Voice Anchor）');

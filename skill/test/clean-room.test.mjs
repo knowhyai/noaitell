@@ -201,3 +201,11 @@ test('clarifies an editing workflow without opening or uploading a source', () =
   assert.deepEqual(plan.route.arguments, { language: 'auto', register: 'social', mode: 'deep' });
   assert.equal(plan.route.tool, 'build_editorial_prompt');
 });
+
+test('keeps Chinese article framing and voice feedback in the packaged CLI', () => {
+  const text = readFileSync(new URL('../../web/scripts/fixtures/zcode-zh.txt', import.meta.url), 'utf8').trim();
+  const { audit } = printed(run(['audit', '-'], text));
+  assert.equal(audit.rhythm.uniform, true);
+  assert.ok(audit.voiceProof.nudge);
+  for (const id of ['zh-manual-list', 'zh-couplet', 'zh-callback']) assert.ok(audit.matches.some(m => m.ruleId === id));
+});

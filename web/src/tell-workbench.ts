@@ -1,3 +1,4 @@
+import { voiceRules } from './lib/voice-proof';
 import { replacementChoices } from './lib/rewrite-engine';
 import { registerPresets } from './lib/editorial-rules';
 import { summarizeNaturalness } from './lib/naturalness';
@@ -28,9 +29,41 @@ export const auditSamples = [
     text: 'Dans un monde en constante évolution, la bibliothèque joue un rôle crucial pour le quartier. Il est essentiel de noter que la salle se remplit le mardi. Depuis avril, les lecteurs peuvent y rester une heure de plus. En résumé, nous publierons les chiffres en juin.' },
   { id: 'german-draft', label: 'DE', title: 'German editorial sample',
     text: 'In der heutigen schnelllebigen Zeit ist die Bibliothek wichtig für das Viertel. Es ist wichtig zu beachten, dass der Lesesaal dienstags voll ist. Darüber hinaus bleibt er ab April eine Stunde länger geöffnet. Zusammenfassend lässt sich sagen: Im Juni prüfen wir die Zahlen.' },
+  { id: 'hollow-en', label: 'EN · Hollow', title: 'A draft without first-hand evidence',
+    text: 'In this article, we will explore reliability. Studies show the change matters.\n\nThe benchmark is saturated. The model still fails in production.\n\nMistakes were made. The future is bright.' },
+  { id: 'grounded-en', label: 'EN · Grounded', title: 'A measurement and a personal judgment',
+    text: 'I tested v2.5.1 with Playwright. On my laptop, the checkout took 320ms.\n\nI still think we should wait. My run skipped the slow payment callback that broke on Friday.' },
+  { id: 'hollow-zh', label: '中文 · 空泛', title: '缺少一手证据的示例',
+    text: '本文将深入探讨可靠性。业内普遍认为这是关键抓手。\n\n跑分已经饱和了。线上照样翻车。\n\n项目出现延期。未来可期。' },
+  { id: 'grounded-zh', label: '中文 · 实测', title: '包含数据与个人判断的示例',
+    text: '我实测 v2.5.1，用 Playwright 跑完结账流程花了 3.2 秒。\n\n在我看来，还得等一等。这次测试跳过了周五出错的支付回调。' },
 ];
 
 type Audit = ReturnType<typeof auditAiTells>;
+const voiceIds = new Set<string>(['editorial-opener', 'editorial-ending', ...voiceRules.map(rule => rule.id)]);
+function densityPreview(value: string) {
+  return value.slice(0, 36).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+function voicePanel(audit: Audit, source: string) {
+  const proof = audit.voiceProof;
+  if (!proof) return '';
+  const zh = audit.language === 'zh';
+  const labels = zh ? ['实测', '版本与日期', '工具与引文', '立场']
+    : ['Metrics', 'Versions / dates', 'Tools / quotes', 'Stance'];
+  const cues = audit.matches.filter(m => m.ruleId && voiceIds.has(m.ruleId) && !m.coveredBy);
+  return `<section class="voice-proof" lang="${zh ? 'zh' : 'en'}">
+    <h3>${zh ? '个人声音与一手锚点' : 'Personal Voice &amp; First-Hand Proof'} <b>${proof.anchorCount}</b></h3>
+    <dl>${Object.values(proof.counts).map((n, i) => `<div><dt>${labels[i]}</dt><dd>${n}</dd></div>`).join('')}</dl>
+    ${proof.nudge ? `<p>${proof.nudge}</p>` : ''}
+    <p>${zh ? '锚点供你核对。长稿多次出现套话又缺少锚点时，具体度会降低。' : 'Check these clues. Longer drafts with repeated stock phrasing and no anchors score lower on specificity.'}</p>
+    ${proof.anchorCount ? `<details><summary>${zh ? '查看一手锚点' : 'Show highlights'}</summary><div class="proof-marks">${proof.anchors.slice(0, 60).map(a =>
+      `<mark>${esc(source.slice(a.start, a.end))}</mark>`).join(' ')}${proof.anchorCount > 60 ? ' …' : ''}</div></details>` : ''}
+    ${cues.length ? `<details><summary>${zh ? '只看论证与结构' : 'Review reasoning & structure'} (${cues.length})</summary><ol>${cues.slice(0, 30).map(c =>
+      `<li><strong>${esc(c.matchedText ? c.label + (zh ? ` · 第 ${c.line} 行 · ` : ` · Line ${c.line} · `) + densityPreview(c.matchedText) + '…' : c.text)}</strong><br>${esc(c.suggestion)}</li>`).join('')}</ol>${cues.length > 30 ? '…' : ''}</details>` : ''}
+    <a href="/guides/personal-voice${zh ? '-zh' : ''}/">${zh ? '如何保留个人观点' : 'How to keep your voice'} ↗</a>
+  </section>`;
+}
 const stats = (value: number | undefined | null) => value == null ? '—' : +value.toFixed(2);
 export function telemetry(audit: Audit | null, id?: string, source?: string, isPreview = false) {
   const native = audit?.nativeCadence;
@@ -43,13 +76,16 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
   ] as const;
   const naturalness = audit?.naturalness ?? summarizeNaturalness({ directness: 0, rhythm: 0, specificity: 0, structure: 0, cleanliness: 0 }, false);
   const preset = registerPresets[audit?.register ?? 'general'];
-  const rhythm = audit && source ? native ? audit.rhythm : cadenceFromRhythm(source, audit.rhythm, audit.language, audit.register) : null;
-  const suggestions = native && audit ? (audit.rhythm.uniform && audit.language !== 'en' ? [nativeCopy[audit.language].revise] : [])
+  const showRhythmCue = audit?.matches.some(m => m.ruleId === 'uniform-rhythm') ?? false;
+  const rhythm = audit && source ? native ? audit.rhythm
+    : cadenceFromRhythm(source, { ...audit.rhythm, uniform: showRhythmCue }, audit.language, audit.register) : null;
+  const suggestions = native && audit ? (showRhythmCue && audit.language !== 'en' ? [nativeCopy[audit.language].revise] : [])
     : rhythm && 'suggestions' in rhythm ? rhythm.suggestions as string[] : [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
     <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>
     <meter class="tell-score-track" min="0" max="100" value="${audit?.score ?? 0}" aria-label="AI Tell Score"${audit ? '' : ' aria-hidden="true"'}></meter>
     <div class="tell-metrics">${dimensions.map(([category, label, value, sub]) => `<div class="tell-metric"><i class="tell-dot ${category}" aria-hidden="true"></i><span>${label}${sub ? `<small>${sub}</small>` : ''}</span><b>${stats(value)}</b></div>`).join('')}</div>
+    ${source && audit ? voicePanel(audit, source) : ''}
     ${source !== undefined ? `<section class="naturalness"><h3>Naturalness diagnostics</h3><dl>
       ${naturalness.map(item => `<div><dt title="${esc(item.tip)}">${item.label}</dt><dd>${stats(item.score)}</dd></div>`).join('')}
     </dl><p>Scale 0–100. Higher means fewer observed cues.</p></section>` : ''}
@@ -98,7 +134,7 @@ export function annotatedText(text: string, matches: readonly Tell[], accepts: (
   for (const { tell, id } of shown) {
     if (tell.start >= stop) continue;
     event(tell.start).enter.push(id);
-    event(Math.min(tell.end, stop)).leave.push(id);
+    event(Math.min(tell.matchedText ? tell.start + densityPreview(tell.matchedText).length : tell.end, stop)).leave.push(id);
   }
   const active = new Set<number>();
   let pos = 0;
@@ -146,7 +182,7 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
         return `<button type="button" data-tell-replace="${id}" data-choice="${index}">${label}</button>`;
       });
       return `<div><strong>${esc(copy.label)}</strong> ${tell.category === 'custom' ? '<span class="custom-badge">Custom</span> ' : tell.category === 'structural' ? '<span class="tell-kind structural">Structural shell</span> ' : ['vocabulary', 'transition', 'chinese'].includes(tell.category) ? '<span class="tell-kind vocabulary">Lexical</span> ' : ''}<span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
-        <p>${esc(copy.reason)} ${esc(source === undefined || !pills.length ? copy.suggestion : '')}</p>
+        <p>${esc(copy.suggestion.startsWith(copy.reason) ? '' : copy.reason)} ${esc(source === undefined || !pills.length ? copy.suggestion : '')}</p>
         ${pills.length ? `<div class="replacement-pills">${pills.join('')}</div>` : ''}</div>`;
     }).join('');
   };

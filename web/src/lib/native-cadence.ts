@@ -46,8 +46,13 @@ export function nativeCadence(source: string, prose: readonly Part[], language: 
   const enough = totalUnits >= minimumUnits;
   const bigrams = enough && language === 'zh' ? ngrams(masked, 2) : null;
   const trigrams = enough && language === 'zh' ? ngrams(masked, 3) : null;
+  // For sustained Chinese prose allow modest variation, but exclude a
+  // short punch line or a long explanation even when the overall CV is low.
+  const flatChinese = language === 'zh' && lengths.length >= 6 && burstinessCv !== null && burstinessCv <= 0.25
+    && lengths.every(({ words }) => words >= 8 && words <= 32 && Math.abs(words - mean) <= mean * 0.4)
+    && lengths.reduce((max, s) => Math.max(max, s.words), 0) - lengths.reduce((min, s) => Math.min(min, s.words), Infinity) <= 14;
   return {
-    lengths, variance, uniform: enough && lengths.length >= 3 && burstinessCv !== null && burstinessCv <= 0.12,
+    lengths, variance, uniform: enough && lengths.length >= 3 && burstinessCv !== null && (burstinessCv <= 0.12 || flatChinese),
     metrics: { unit: language === 'zh' ? 'han-character' as const : language === 'ja' ? 'japanese-character' as const : 'word' as const,
       totalUnits, minimumUnits, status: enough ? 'ok' as const : 'insufficient_length' as const,
       burstinessCv, bigrams, trigrams },

@@ -1,0 +1,25 @@
+{
+  "topic": "Text & editing",
+  "articleLanguage": "en",
+  "title": "Why \"Polishing\" Makes AI Drafts Worse — Keeping Personal Voice & First-Hand Proof | NoAITell",
+  "h1": "Why \"Polishing\" Makes AI Drafts Worse — Keeping Personal Voice & First-Hand Proof",
+  "description": "A polished sentence can lose the conditions that made it true. Restore the test, the tradeoff and the limits of what you saw.",
+  "toolLink": {
+    "href": "/ai-tell-checker/",
+    "label": "Check my draft"
+  },
+  "faqs": [
+    {
+      "question": "Should I aim for more anchors?",
+      "answer": "There is no target count. Keep details that affect a reader’s decision and cut irrelevant version numbers."
+    },
+    {
+      "question": "What if I have no test results?",
+      "answer": "Turn the claim into a question. Ask whoever ran the test for a record before adding a figure."
+    },
+    {
+      "question": "Can I keep “I think”?",
+      "answer": "Yes. It distinguishes judgment from observation. Keep it when the distinction matters."
+    }
+  ]
+}
