@@ -41,6 +41,10 @@ export const auditSamples = [
 
 type Audit = ReturnType<typeof auditAiTells>;
 const voiceIds = new Set<string>(['editorial-opener', 'editorial-ending', ...voiceRules.map(rule => rule.id)]);
+function densityPreview(value: string) {
+  return value.slice(0, 36).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 function voicePanel(audit: Audit, source: string) {
   const proof = audit.voiceProof;
   if (!proof) return '';
@@ -56,7 +60,7 @@ function voicePanel(audit: Audit, source: string) {
     ${proof.anchorCount ? `<details><summary>${zh ? '查看一手锚点' : 'Show highlights'}</summary><div class="proof-marks">${proof.anchors.slice(0, 60).map(a =>
       `<mark>${esc(source.slice(a.start, a.end))}</mark>`).join(' ')}${proof.anchorCount > 60 ? ' …' : ''}</div></details>` : ''}
     ${cues.length ? `<details><summary>${zh ? '只看论证与结构' : 'Review reasoning & structure'} (${cues.length})</summary><ol>${cues.slice(0, 30).map(c =>
-      `<li><strong>${esc(c.text)}</strong><br>${esc(c.suggestion)}</li>`).join('')}</ol>${cues.length > 30 ? '…' : ''}</details>` : ''}
+      `<li><strong>${esc(c.matchedText ? c.label + (zh ? ` · 第 ${c.line} 行 · ` : ` · Line ${c.line} · `) + densityPreview(c.matchedText) + '…' : c.text)}</strong><br>${esc(c.suggestion)}</li>`).join('')}</ol>${cues.length > 30 ? '…' : ''}</details>` : ''}
     <a href="/guides/personal-voice${zh ? '-zh' : ''}/">${zh ? '如何保留个人观点' : 'How to keep your voice'} ↗</a>
   </section>`;
 }
@@ -130,7 +134,7 @@ export function annotatedText(text: string, matches: readonly Tell[], accepts: (
   for (const { tell, id } of shown) {
     if (tell.start >= stop) continue;
     event(tell.start).enter.push(id);
-    event(Math.min(tell.end, stop)).leave.push(id);
+    event(Math.min(tell.matchedText ? tell.start + densityPreview(tell.matchedText).length : tell.end, stop)).leave.push(id);
   }
   const active = new Set<number>();
   let pos = 0;
@@ -178,7 +182,7 @@ export function bindTellDetails(container: HTMLElement, matches: readonly Tell[]
         return `<button type="button" data-tell-replace="${id}" data-choice="${index}">${label}</button>`;
       });
       return `<div><strong>${esc(copy.label)}</strong> ${tell.category === 'custom' ? '<span class="custom-badge">Custom</span> ' : tell.category === 'structural' ? '<span class="tell-kind structural">Structural shell</span> ' : ['vocabulary', 'transition', 'chinese'].includes(tell.category) ? '<span class="tell-kind vocabulary">Lexical</span> ' : ''}<span class="tell-offset">Line ${tell.line}${tell.codePoint ? ` · ${tell.codePoint} · UTF-8 byte ${tell.byteOffset}` : ''}</span>
-        <p>${esc(copy.reason)} ${esc(source === undefined || !pills.length ? copy.suggestion : '')}</p>
+        <p>${esc(copy.suggestion.startsWith(copy.reason) ? '' : copy.reason)} ${esc(source === undefined || !pills.length ? copy.suggestion : '')}</p>
         ${pills.length ? `<div class="replacement-pills">${pills.join('')}</div>` : ''}</div>`;
     }).join('');
   };

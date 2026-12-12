@@ -25,7 +25,7 @@ function editorialPanel() {
     <p class="hint">${stale ? '重新体检后查看当前稿件结果。' : `写作线索 ${editorialAudit.score}/100 · 套话 ${editorialAudit.counts.clichés} · 结构骨架 ${structural.length}`}</p>
     ${stale ? '' : `<ul class="editorial-dimensions">${editorialAudit.naturalness.map(item => `<li>${item.zh} <b>${item.score ?? '—'}</b></li>`).join('')}</ul>
     ${editorialAudit.voiceProof?.nudge ? `<p class="hint">${esc(editorialAudit.voiceProof.nudge)}</p>` : ''}
-    ${structural.length ? `<details><summary>查看结构骨架线索</summary><ul>${structural.slice(0, 30).map(match => `<li><strong>${esc(match.label)}</strong> · 第 ${match.line} 行 <code>${esc(match.text)}</code><br/>${esc(match.suggestion)}</li>`).join('')}</ul></details>` : ''}`}
+    ${structural.length ? `<details><summary>查看结构骨架线索</summary><ul>${structural.slice(0, 30).map(match => `<li><strong>${esc(match.label)}</strong> · 第 ${match.line} 行 <code>${esc(match.matchedText ?? match.text)}</code><br/>${esc(match.suggestion)}</li>`).join('')}</ul></details>` : ''}`}
     </article>`;
 }
 function render(){ const has=!!original.trim(), active=analysis.findings.filter(f=>!f.ignored), nohits=has&&!active.length&&!editorialAudit.matches.length; const formattedDensity=analysis.density===null?'短文本仅显示次数':`${analysis.density} 处 / 千可见字符`;

@@ -1,3 +1,4 @@
+import { densityCues, excerpt } from './density';
 import { clean, defaultOptions } from '../engine';
 import { codePoint, describeInvisible, meaningfulJoiner } from '../engine/characters';
 import { legacyLanguage, segment, sentences } from '../engine/segments';
@@ -21,6 +22,7 @@ export type Category = 'invisible' | 'vocabulary' | 'transition' | 'punctuation'
 export type DashRule = 'comma' | 'hyphen' | 'parens' | 'space-hyphen' | 'period';
 export type Tone = 'concise' | 'editorial' | 'casual' | 'technical';
 interface Match {
+  matchedText?: string;
   category: Category;
   start: number;
   end: number;
@@ -435,8 +437,24 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       owners.accepted.push(cue);
     }
   }
+  // Density ranges can contain many smaller edits. Keep those edits selectable
+  // and score at most one passage and one repetition per document.
+  const density = voiceSource && proof && !hardOnly && register !== 'fiction'
+    ? densityCues(text, voiceSource.prose, proof.anchors, language === 'zh') : [];
+  const densityCount = new Set(density.map(hit => hit.ruleId)).size;
+  const densityMatches = density.map(({ start, end, ruleId, size }) => {
+    const cue = structuralMatch(ruleId, start, end);
+    const dry = ruleId === 'evidence-desert';
+    cue.matchedText = excerpt(text.slice(start, end));
+    if (language === 'zh') {
+      cue.label = dry ? '长段缺少实据' : '重复铺陈';
+      cue.reason = dry ? `连续 ${size} 字缺少具体数据或案例。` : '多句话反复表达同一个意思。';
+      cue.suggestion = cue.reason + structureById[ruleId].guidanceZh;
+    } else if (dry) cue.suggestion = `${size} words without a concrete reference. ${cue.suggestion}`;
+    return cue;
+  });
   const scoredStructure = owners.accepted.filter(match => !match.coveredBy);
-  const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
+  const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), densityCount * preset.structure);
   const structuralByWeight = (key: typeof editorialRules.structural[number]['weight']) => scoredStructure.reduce((sum, match) =>
     sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
   const weights = {
@@ -449,7 +467,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   const naturalness = summarizeNaturalness({
     directness: transitions * preset.lexical * 3 + structuralByWeight('setup') * 4,
     rhythm: structuralByWeight('cadence') * 4 + (!hardOnly && !contextual && !profile && !firstPersonNote && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
-    specificity: vocabulary * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
+    specificity: densityCount * 12 + vocabulary * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
     structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
   }, words > 0 || diff && scoredStructure.length > 0);
@@ -457,8 +475,8 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     score: Object.values(weights).reduce((sum, points) => sum + points, 0), weights,
     scoreMeaning: 'Rule-based surface tells and copy artifacts. The score does not estimate AI authorship.',
     offsetUnits: 'start/end: UTF-16 code units (zero-based, end exclusive). byteOffset: UTF-8 bytes (zero-based). line: one-based.',
-    locale, language, register, naturalness, matches: addOffsets(text, matches.concat(owners.accepted)),
-    counts: { invisible: invisible.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length },
+    locale, language, register, naturalness, matches: addOffsets(text, matches.concat(owners.accepted, densityMatches)),
+    counts: { invisible: invisible.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length + densityMatches.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map(sentence => sentence.words), variance, uniform },
     emDashesPer100Words, words,
     ...(proof ? { voiceProof: proof } : {}),

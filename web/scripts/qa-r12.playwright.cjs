@@ -79,3 +79,25 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     await capture('hints', hints);
   });
 }
+
+for (const width of [1440, 390]) {
+  test(`Density excerpts and detail · ${width}`, async ({ page }) => {
+    const { hollow } = await import('./fixtures/density.mjs');
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Source text' }).fill(hollow);
+    await page.getByRole('button', { name: /X-Ray Highlight/ }).click();
+    const panel = page.locator('.voice-proof');
+    await panel.locator('summary').click();
+    for (const [id, cue] of [['evidence-desert', '真实场景'], ['circular-restatement', '重复铺陈']]) {
+      await expect(panel.locator('ol')).toContainText(cue);
+      const mark = page.locator(`#xray-output [data-rule="${id}"]`).first();
+      await mark.click();
+      await expect(page.locator('[data-tell-detail]')).toContainText(cue);
+      expect((await mark.textContent()).length).toBeLessThanOrEqual(120);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    if (output) await page.screenshot({ path: join(output, `density-${width}.png`), animations: 'disabled' });
+  });
+}

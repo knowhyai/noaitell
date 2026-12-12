@@ -1,3 +1,5 @@
+import { excerpt } from './density';
+import { nativeCopy } from './native-rules';
 import { voiceGuard } from './voice-proof';
 import { languageOptions, type LanguageOption } from '../engine/language';
 import { clarifyCleanupGoal, cleanupIntensities, contentTypes, type CleanupGoal, type CleanupIntensity } from './cleanup-goal';
@@ -94,7 +96,7 @@ export const mcpTools = [
     object({ text: textSchema, locale: localeSchema, language: languageSchema }, ['text']),
     ({ text, locale, language }) => language === undefined ? analyzeReadabilityCadence(text as string, locale as Locale)
       : auditMultilingualText(text as string, language as LanguageOption).cadence, 'audit'),
-  defineTool('batch_audit_documents', 'Batch audit documents', 'Rank up to 10 documents and identify recurring clichés and priorities.',
+  defineTool('batch_audit_documents', 'Batch audit documents', 'Rank up to 10 documents and identify recurring clichés and priorities. Up to 12 highlights per document (120 UTF-16 units each), with truncatedMatchesCount.',
     object({ documents: { type: 'array', minItems: 1, maxItems: 10, items: object({
       name: { type: 'string', minLength: 1, maxLength: 200 }, text: textSchema,
     }, ['name', 'text']) }, locale: localeSchema, language: languageSchema }, ['documents']),
@@ -140,7 +142,7 @@ export const mcpTools = [
 function batchAudit(documents: { name: string; text: string }[], locale: Locale, language?: LanguageOption) {
   const phrases = new Map<string, { count: number; documents: number }>();
   const ranked = documents.map(({ name, text }) => {
-    const audit = auditWriting(text, locale, [], 'general', language ? { language } : undefined);
+    const audit = auditWriting(text, locale, [], 'general', { language: language ?? locale ?? 'auto' });
     const unique = new Set<string>();
     for (const tell of audit.matches.filter(isCliché)) {
       const phrase = tell.text.toLowerCase().replaceAll('’', "'").replace(/[ \t]+/g, ' ');
@@ -150,20 +152,33 @@ function batchAudit(documents: { name: string; text: string }[], locale: Locale,
       unique.add(phrase);
       phrases.set(phrase, entry);
     }
-    const actionItems = [...new Set(audit.matches.slice(0, 100).map(tell => {
+    const hint = (tell: typeof audit.matches[number]) => {
+      if (tell.matchedText) return tell.suggestion;
+      if (audit.language !== 'en' && audit.language !== 'zh') return nativeCopy[audit.language].revise;
       const [choice] = replacementChoices(tell);
-      if (locale === 'zh') {
+      if (audit.language === 'zh') {
         const cite = `第 ${tell.line} 行`;
         if (isCliché(tell)) return choice ? `${cite}，可考虑把「${tell.text}」改成「${choice}」。` : `${cite}，检查「${tell.text}」是否可以删去或写得更具体。`;
         if (tell.category === 'invisible') return `${cite}，检查并清理意外混入的字符 ${tell.codePoint}。`;
         if (tell.category === 'punctuation') return `${cite}，检查该标点是否有助于阅读。`;
         const rule = tell.ruleId ? structureById[tell.ruleId as StructuralId] : undefined;
-        return rule?.guidanceZh ?? rule?.suggestion ?? `${cite}，结合上下文复核这处措辞。`;
+        return rule?.guidanceZh ?? `${cite}，结合上下文复核这处措辞。`;
       }
       return isCliché(tell) ? `Line ${tell.line}: ${choice ? `Try “${choice}” for “${tell.text}”.` : `Review “${tell.text}” for removal.`}`
         : tell.suggestion;
-    }))].slice(0, 5);
-    return { name, score: audit.score, counts: audit.counts, actionItems, ...(audit.voiceProof && { voiceProof: audit.voiceProof }) };
+    };
+    const priority = (m: typeof audit.matches[number]) => m.category === 'invisible' ? 0 :
+      m.ruleId === 'circular-restatement' ? 1 : m.matchedText ? 2 : m.coveredBy ? 4 : 3;
+    const ordered = [...audit.matches].sort((a, b) => priority(a) - priority(b));
+    const actionItems = [...new Set(ordered.slice(0, 100).map(hint))].slice(0, 5);
+    const highlights = ordered.slice(0, 12).map(m => ({
+      ruleId: m.ruleId ?? m.category, category: m.category, matchedText: excerpt(m.text),
+      line: m.line, start: m.start, end: m.end, cue: excerpt(hint(m)),
+    }));
+
+    return { name, score: audit.score, counts: audit.counts, actionItems, highlights,
+      truncatedMatchesCount: ordered.length - highlights.length,
+      voiceProof: audit.voiceProof ?? { anchorCount: 0, personalStanceCount: 0, nudge: null } };
   }).sort((a, b) => b.score - a.score);
   const topClichés = [...phrases].filter(([, tally]) => tally.count > 1)
     .sort(([a, x], [b, y]) => y.count - x.count || y.documents - x.documents || a.localeCompare(b, 'en'))

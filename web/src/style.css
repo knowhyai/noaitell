@@ -1747,7 +1747,7 @@ input[type='email'] {
 .tell-text { padding: 13px 16px; min-height: 230px; max-height: 450px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 button.tell-mark, button.tell-mark:hover:not(:disabled) {
   display: inline; font: inherit; border: 0; min-height: 0; min-width: 0; padding: 0 1px; border-radius: 3px;
-  background: var(--mark); color: var(--mark-ink); white-space: normal; overflow-wrap: anywhere;
+  background: var(--mark); color: var(--mark-ink); text-align: start; white-space: normal; overflow-wrap: anywhere;
   box-decoration-break: clone; -webkit-box-decoration-break: clone;
 }
 button.tell-mark.invisible, button.tell-mark.invisible:hover:not(:disabled) { font: 600 11px/1.4 var(--mono); padding: 2px 4px; white-space: nowrap; }

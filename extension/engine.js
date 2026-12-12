@@ -623,6 +623,97 @@ function clean(original, options, ignoredIds) {
   return result;
 }
 
+// ../web/src/lib/editorial-sentences.ts
+function editorialSentences(text, offset = 0) {
+  const prose = text.replace(
+    /^[ \t]*\d{1,9}[.)][ \t]+|^[ \t]*\|?[ \t]*:?-+:?(?:[ \t]*\|[ \t]*:?-+:?)+[ \t]*\|?[ \t]*(?=\r?$)/gm,
+    (match) => " ".repeat(match.length)
+  );
+  return sentences(prose, offset);
+}
+
+// ../web/src/lib/density.ts
+var densityRules = [
+  {
+    id: "evidence-desert",
+    weight: "structure",
+    label: "Long passage without specifics",
+    reason: "This stretch offers few concrete points of reference.",
+    suggestion: "Add a real example, measurement or your own judgment.",
+    guidanceZh: "补一个真实场景、实测数字或你自己的判断。"
+  },
+  {
+    id: "circular-restatement",
+    weight: "structure",
+    label: "Repeated point",
+    reason: "Several sentences repeat the same framing with little new detail.",
+    suggestion: "Keep the clearest sentence. Replace repetition with a new fact or consequence.",
+    guidanceZh: "保留最清楚的一句，删去重复铺陈，或补充新的事实和影响。"
+  }
+];
+var excerpt = (value) => value.slice(0, 120).replace(/[\uD800-\uDBFF]$/, "");
+var concrete = /\d|《|「|『|“|”|"|[一二三四五六七八九十百千两]+(?:分钟|小时|个月|公里|毫秒|元钱)|例如|比如|举个例子|实测|亲历|我(?:曾|用|把|在|发现|遇到|看到|建议|不赞成)|(?:张|李|王|刘|陈|赵|林|吴|周|杨)[\p{Script=Han}]{1,2}(?:说|写道|发现|提出)|张三|李四|小王|小李|微信|飞书|钉钉|知乎|小米|华为|腾讯|阿里巴巴|\b(?:for example|for instance|my experience|I (?:used|noticed|watched|remember|believe|would)|we (?:used|observed|noticed))\b|\b[\w.-]+\/[\w.-]+/iu;
+var named = /\b(?:[A-Z]{2,}|[A-Z][a-z]+[A-Z]\w*|[A-Z][a-z]+ [A-Z][a-z]+|Cloudflare|Waffo|Notion|Slack|Linear|Python|React|Apple|Google|Microsoft|Windows|Excel|Cursor)\b/;
+var abstract = /效率提升|提升效率|提高效率|优化流程|流程优化|非常重要|至关重要|关键在于|核心在于|持续改进|更好地|有效提升|\b(?:improv(?:e|ing) efficiency|optimi[sz](?:e|ing) (?:the )?(?:process|workflow)|very important|the key is|it is (?:important|essential|critical)|plays? a (?:key|vital) role)\b/gi;
+function circular(value, offset, zh, size) {
+  const seen = /* @__PURE__ */ new Map();
+  const sentences2 = editorialSentences(value, offset);
+  for (const sentence of sentences2) {
+    const phrases = new Set(Array.from(sentence.text.matchAll(abstract), (m) => m[0].toLowerCase()));
+    for (const phrase of phrases) {
+      const entry = seen.get(phrase) ?? { start: sentence.start + sentence.text.toLowerCase().indexOf(phrase), count: 0 };
+      seen.set(phrase, entry);
+      if (++entry.count === 3) return { start: entry.start, end: sentence.start + sentence.text.trimEnd().length };
+    }
+  }
+  if (size < (zh ? 300 : 180)) return;
+  const leads = /* @__PURE__ */ new Map();
+  if (!zh && !seen.size) {
+    for (const sentence of sentences2) {
+      const lead = sentence.text.trimStart().toLowerCase().match(/^[a-z]+ [a-z]+ [a-z]+\b/)?.[0];
+      if (lead) leads.set(lead, (leads.get(lead) ?? 0) + 1);
+    }
+    if (![...leads.values()].some((count) => count >= 3)) return;
+  }
+  const tokens = zh ? value.match(new RegExp("\\p{Script=Han}", "gu")) ?? [] : value.toLowerCase().match(/[a-z]{3,}/g)?.filter((word) => !/^(the|and|for|that|with|this|are|from|can)$/.test(word)) ?? [];
+  const pairs = tokens.slice(1).map((token, i) => tokens[i] + " " + token);
+  if (pairs.length >= 60 && new Set(pairs).size / pairs.length < 0.32)
+    return { start: offset, end: offset + value.length };
+}
+function densityCues(text, prose, anchors, zh) {
+  const findings = [];
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    const size = run.reduce((sum, p) => sum + p.size, 0);
+    const long = run.filter((p) => p.size >= (zh ? 150 : 120));
+    const ranges = long.length ? long : size >= (zh ? 220 : 180) ? [{ start: run[0].start, end: run[run.length - 1].end, size }] : [];
+    for (const p of ranges) findings.push({ ...p, ruleId: "evidence-desert" });
+    const start = run[0].start;
+    const repeat = size >= (zh ? 150 : 120) && circular(text.slice(start, run[run.length - 1].end), start, zh, size);
+    if (repeat) findings.push({ ...repeat, ruleId: "circular-restatement", size });
+    run = [];
+  };
+  let part = 0, anchor = 0;
+  for (const line of text.matchAll(/[^\r\n\u2028\u2029]+/g)) {
+    const value = line[0].trim();
+    if (!value) continue;
+    const start = line.index + line[0].length - line[0].trimStart().length;
+    const end = start + value.length;
+    while (part < prose.length && prose[part].start + prose[part].text.length <= start) part++;
+    while (anchor < anchors.length && anchors[anchor].end <= start) anchor++;
+    const segment2 = prose[part];
+    if (!segment2 || segment2.start > start || segment2.start + segment2.text.length < end || anchors[anchor]?.start < end || /^[>#|*+-]/.test(value) || concrete.test(value) || named.test(value) || (zh ? /[A-Za-z]{2,}/ : /[a-z] [A-Z][a-z]+\b/).test(value)) {
+      flush();
+      continue;
+    }
+    const size = value.match(zh ? new RegExp("\\p{Script=Han}", "gu") : /[a-z]+(?:['’-][a-z]+)*/gi)?.length ?? 0;
+    if (size) run.push({ start, end, size });
+  }
+  flush();
+  return findings;
+}
+
 // ../web/src/lib/tell-lexicon.ts
 var vocabulary = [
   "delve",
@@ -1273,7 +1364,7 @@ var frameRules = [
   }
 ];
 var ordinal = /^第([一二三四五六七八九十])([种类个点步])(.+)/u;
-var concrete = /\d|`|实测|我觉得|命令|运行|执行|输入|安装|\b(?:npm|git|curl|python|docker)\b/i;
+var concrete2 = /\d|`|实测|我觉得|命令|运行|执行|输入|安装|\b(?:npm|git|curl|python|docker)\b/i;
 var couplet = /[^，。！？；,\s]{1,16}事小[，,]\s*[^，。！？；,\s]{1,24}事大|表面上.{1,40}?(?:本质上|实际上|实质上).{1,40}|看似.{1,32}?实则.{1,32}|(?:说到底|归根结底)[，,]\s*.{0,32}?从来不是.{1,40}|(?:工具|技术)本身没有对错[，,]\s*关键在于.{1,40}|问题从来不在.{1,40}?而在于.{1,40}/gu;
 var closing = /回到(?:开头|最初|最开始)的问题(?:[：:]\s*)?|(?:换成你|如果是你|换作是你)[，,]\s*(?:你?会)?.{1,48}?吗|不妨问自己一个问题|欢迎在评论区(?:聊聊|留言|分享你的看法)/u;
 function* lists(lines) {
@@ -1289,7 +1380,7 @@ function* lists(lines) {
     if (n < 2) continue;
     const second = lines[i + 1].text.slice(3);
     if (n === 2 && !(first[3].startsWith("是") && second.startsWith("是")) && (first[3].length < 2 || first[3].slice(0, 2) !== second.slice(0, 2))) continue;
-    if (lines.slice(i, i + n).some((line) => concrete.test(line.text))) continue;
+    if (lines.slice(i, i + n).some((line) => concrete2.test(line.text))) continue;
     const { start, text } = lines[i];
     yield { ruleId: "zh-manual-list", start, end: start + text.length };
   }
@@ -1317,7 +1408,7 @@ function* editorialFrames(source, prose, zh, technical) {
     }));
     if (!technical) yield* lists(lines);
     for (const { start, text } of lines) {
-      if (!concrete.test(text)) for (const hit2 of text.matchAll(couplet)) {
+      if (!concrete2.test(text)) for (const hit2 of text.matchAll(couplet)) {
         const suggestion = hit2[0].startsWith("看似") ? "指出具体错在哪里，给出读者可以核对的例子。" : hit2[0].startsWith("表面上") ? "说明判断背后的原因，补上从现象到结论的依据。" : void 0;
         yield { ruleId: "zh-couplet", start: start + hit2.index, end: start + hit2.index + hit2[0].length, suggestion };
       }
@@ -1331,19 +1422,11 @@ function* editorialFrames(source, prose, zh, technical) {
   }
 }
 
-// ../web/src/lib/editorial-sentences.ts
-function editorialSentences(text, offset = 0) {
-  const prose = text.replace(
-    /^[ \t]*\d{1,9}[.)][ \t]+|^[ \t]*\|?[ \t]*:?-+:?(?:[ \t]*\|[ \t]*:?-+:?)+[ \t]*\|?[ \t]*(?=\r?$)/gm,
-    (match) => " ".repeat(match.length)
-  );
-  return sentences(prose, offset);
-}
-
 // ../web/src/lib/voice-proof.ts
 var voiceGuard = (zh) => zh ? "保留作者的个人立场、诚实的保留意见与具体例子。别把鲜明观点磨成中性的公关套话。" : "Preserve the author's personal stance, honest caveats, and concrete examples. Do not sand down sharp opinions into neutral corporate prose.";
 var voiceRules = [
   ...frameRules,
+  ...densityRules,
   {
     id: "unlinked-claims",
     weight: "structure",
@@ -2677,8 +2760,21 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
       owners.accepted.push(cue);
     }
   }
+  const density = voiceSource && proof && !hardOnly && register !== "fiction" ? densityCues(text, voiceSource.prose, proof.anchors, language === "zh") : [];
+  const densityCount = new Set(density.map((hit) => hit.ruleId)).size;
+  const densityMatches = density.map(({ start, end, ruleId, size }) => {
+    const cue = structuralMatch(ruleId, start, end);
+    const dry = ruleId === "evidence-desert";
+    cue.matchedText = excerpt(text.slice(start, end));
+    if (language === "zh") {
+      cue.label = dry ? "长段缺少实据" : "重复铺陈";
+      cue.reason = dry ? `连续 ${size} 字缺少具体数据或案例。` : "多句话反复表达同一个意思。";
+      cue.suggestion = cue.reason + structureById[ruleId].guidanceZh;
+    } else if (dry) cue.suggestion = `${size} words without a concrete reference. ${cue.suggestion}`;
+    return cue;
+  });
   const scoredStructure = owners.accepted.filter((match) => !match.coveredBy);
-  const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
+  const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), densityCount * preset.structure);
   const structuralByWeight = (key) => scoredStructure.reduce((sum, match) => sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
   const weights = {
     invisible: Math.min(25, 5 * requiredCleanup),
@@ -2689,7 +2785,7 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   const naturalness = summarizeNaturalness({
     directness: transitions2 * preset.lexical * 3 + structuralByWeight("setup") * 4,
     rhythm: structuralByWeight("cadence") * 4 + (!hardOnly && !contextual2 && !profile && !firstPersonNote && uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
-    specificity: vocabulary2 * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
+    specificity: densityCount * 12 + vocabulary2 * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
     structure: (structuralByWeight("structure") + structuralByWeight("steps") + structuralByWeight("engagement")) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4
   }, words > 0 || diff && scoredStructure.length > 0);
@@ -2702,8 +2798,8 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
     language,
     register,
     naturalness,
-    matches: addOffsets(text, matches.concat(owners.accepted)),
-    counts: { invisible: invisible2.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length },
+    matches: addOffsets(text, matches.concat(owners.accepted, densityMatches)),
+    counts: { invisible: invisible2.length, clichés, punctuation, emDashes: emDashCount, structural: scoredStructure.length + densityMatches.length },
     rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map((sentence) => sentence.words), variance, uniform },
     emDashesPer100Words,
     words,
@@ -2750,7 +2846,7 @@ function styleMatches(text, rules2, caseSensitive = false) {
 var isCliché = (tell) => ["vocabulary", "transition", "chinese"].includes(tell.category);
 function auditWriting(text, locale = "auto", rules2 = [], register = "general", options) {
   const audit = auditAiTells(text, locale, true, register, options);
-  const shells = audit.matches.filter((match) => match.category === "structural" && match.ruleId !== "uniform-rhythm");
+  const shells = audit.matches.filter((match) => match.category === "structural" && !match.matchedText && match.ruleId !== "uniform-rhythm");
   const prose = rules2.length && options?.language && audit.language !== "en" ? protectedEditorialProse(text, { regional: true }).prose : rules2.length && (register === "technical" || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
   let partIndex = 0;
   let shellIndex = 0;

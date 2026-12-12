@@ -1,3 +1,4 @@
+import { densityRules } from './density';
 import { frameRules } from './editorial-frames';
 import { editorialSentences } from './editorial-sentences';
 
@@ -6,6 +7,7 @@ export const voiceGuard = (zh: boolean) => zh ? '保留作者的个人立场、�
 
 export const voiceRules = [
   ...frameRules,
+  ...densityRules,
   { id: 'unlinked-claims', weight: 'structure', priority: 2, label: 'Missing link',
     reason: 'Two short claims leave the relationship implicit.',
     suggestion: 'Explain the mechanism with “because”, “although” or “which means”, or separate unrelated claims.',

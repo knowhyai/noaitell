@@ -10,7 +10,7 @@ export const isCliché = (tell: Tell) => ['vocabulary', 'transition', 'chinese']
 
 export function auditWriting(text: string, locale: Locale = 'auto', rules: readonly StyleRule[] = [], register: Register = 'general', options?: EditorialOptions) {
   const audit = auditAiTells(text, locale, true, register, options);
-  const shells = audit.matches.filter(match => match.category === 'structural' && match.ruleId !== 'uniform-rhythm');
+  const shells = audit.matches.filter(match => match.category === 'structural' && !match.matchedText && match.ruleId !== 'uniform-rhythm');
   const prose = rules.length && options?.language && audit.language !== 'en' ? protectedEditorialProse(text, { regional: true }).prose
     : rules.length && (register === 'technical' || isUnifiedDiff(text)) ? editorialProse(text, register) : null;
   let partIndex = 0;
