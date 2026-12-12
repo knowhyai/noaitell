@@ -15,6 +15,8 @@ const ROUTES = [
   '/guides/comfyui-stable-diffusion-png-metadata/',
   '/guides/fix-chatgpt-em-dashes-and-punctuation/',
   '/guides/metadata-vs-synthid-watermarks/',
+  '/guides/personal-voice/',
+  '/guides/personal-voice-zh/',
   '/guides/remove-c2pa-content-credentials/',
   '/guides/zero-width-spaces-in-ai-text/',
   '/guides/',

@@ -6,7 +6,7 @@ const screenshots = process.env.QA_OUTPUT;
 if (!screenshots) throw new Error('Set QA_OUTPUT to the screenshot directory.');
 const base = process.env.QA_ORIGIN || 'http://127.0.0.1:8476';
 const en = 'Certainly! We leverage software to cut the waiting time by nine minutes.\n\nIt’s not a speed claim, it’s a record of the July test.';
-const zh = '这不是一次宣传，而是对上线结果的记录。先停止服务，再更新配置。底层逻辑是保留回滚路径。\n\n团队提出提质增效、创新驱动、深度融合。三次演练均在十分钟内完成。\n\n你怎么看？留言告诉我。';
+const zh = '这不是一次宣传，而是对上线结果的记录。并非承诺，而是实测。先停止服务，再更新配置。底层逻辑是保留回滚路径。\n\n团队提出提质增效、创新驱动、深度融合。三次演练均在十分钟内完成。\n\n你怎么看？留言告诉我。';
 
 async function settle(page) {
   await page.evaluate(async () => {
@@ -58,12 +58,13 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
       await expect(register).toHaveValue('general');
       await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute('content', /connect-src 'none'/);
       results.home = await health(page);
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
       await editor.fill(en);
       await xray.click();
       await expect(page.locator('.tell-mark.structural[data-rule="en-chat-open"]').first()).toBeVisible();
       await expect(page.locator('.tell-mark.vocabulary[data-rule="lexical-vocabulary"]').first()).toBeVisible();
-      await expect(page.getByText('Structural shell', { exact: true }).first()).toBeVisible();
-      await expect(page.getByText('Lexical', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('Sentence patterns', { exact: true }).first()).toBeVisible();
+      await expect(page.getByText('AI clichés', { exact: true }).first()).toBeVisible();
       await expect(page.locator('.naturalness dt')).toHaveCount(5);
       const generalEn = await score.textContent();
       await capture('english-general', true);
@@ -92,9 +93,11 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 375, 812
       await editor.fill(zh);
       await register.selectOption('general');
       await xray.click();
-      for (const id of ['zh-contrast', 'zh-steps', 'zh-essence', 'zh-engagement', 'zh-four-character-stack']) {
+      for (const id of ['zh-contrast', 'native-zh-buzzword', 'zh-engagement', 'lexical-chinese']) {
         await expect(page.locator(`.tell-mark[data-rule="${id}"]`).first()).toBeVisible();
       }
+      // Current native rules preserve instructions that describe an actual sequence.
+      await expect(page.locator('.tell-mark[data-rule="zh-steps"]')).toHaveCount(0);
       const generalZh = await score.textContent();
       await capture('chinese-general', true);
       await page.evaluate(() => { window.editorialShifts.length = 0; });

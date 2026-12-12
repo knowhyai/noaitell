@@ -40,6 +40,7 @@ export function buildEditorialPrompt(text: string, audit: Audit,
   if (voice && enhanced) anchor.push(zh
     ? '作者实测的破折号、句长节奏和问句等习惯优先于相冲突的通用编辑规则。'
     : 'Measured author habits such as dash rate, sentence rhythm, and questions override conflicting generic editing rules.');
+  if (audit.voiceProof) anchor.push(audit.voiceProof.guard);
   const lock = zh
     ? '信息保全锁。不得编造事实、数字、日期、姓名、引文或出处。保留条件和不确定程度，例如 might 仍是 might。逐字保留代码块、行内代码、网址、表格和引文。'
     : 'Information Conservation Lock. Never invent facts, numbers, dates, names, citations, or quotations. Keep qualifiers and uncertainty at their original strength (for example, “might” stays “might”). Preserve code blocks, inline code, URLs, tables, and quotes verbatim.';

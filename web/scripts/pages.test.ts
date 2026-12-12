@@ -52,7 +52,7 @@ it('ships social cards, contact details, real static tool content and matching F
     if(f.answerHtml) expect(f.answerHtml.replace(/<[^>]+>/g,'')).toBe(f.answer);}
   }
  }
- expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(46);
+ expect(readFileSync(resolve(root,'dist/sitemap.xml'),'utf8').match(/<url>/g)).toHaveLength(48);
 });
 it('offers Free access, all Live plans and a purchase verification form', () => {
  const html=readFileSync(resolve(root,'dist/pricing/index.html'),'utf8');

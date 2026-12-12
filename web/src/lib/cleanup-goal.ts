@@ -1,3 +1,4 @@
+import { voiceGuard } from './voice-proof';
 import { languageOptions, type LanguageOption } from '../engine/language';
 import type { Register } from './editorial-rules';
 
@@ -40,6 +41,9 @@ export function clarifyCleanupGoal(input: CleanupGoal = {}) {
     arguments: { language, register, ...(intensity === 'deep' ? { mode: 'deep' } : { intensity }) },
     input: 'text', href: '/',
   };
-  return { questions, settings: { contentType, language, intensity, register }, route,
+  return { questions,
+    ...(contentType !== 'image-metadata' && ['en', 'zh', 'auto'].includes(language)
+      ? { voiceGuidance: voiceGuard(language === 'zh') } : {}),
+    settings: { contentType, language, intensity, register }, route,
     missing: questions.filter(({ field }) => input[field as keyof CleanupGoal] === undefined).map(({ field }) => field) };
 }

@@ -1,3 +1,4 @@
+import { voiceRules } from './voice-proof';
 import type { LanguageOption } from '../engine/language';
 import type { CleanupIntensity } from './cleanup-goal';
 import { bareUrlRanges } from '../engine/links';
@@ -38,6 +39,7 @@ export const contextualLegacyRules = new Set([
 ]);
 
 export const precisionRules = [
+  ...voiceRules,
   { id: 'adjacent-isomorphism', weight: 'cadence', label: 'Repeated sentence frame',
     reason: 'Adjacent sentences repeat their opening, clause lengths, and overall form.',
     suggestion: 'Keep distinct points and vary the repeated frame where it helps the reader.', guidanceZh: '保留各句不同的信息，调整重复句式。' },
@@ -51,7 +53,7 @@ export const precisionRules = [
     reason: '段首先评价接下来的泛泛陈述。', suggestion: '从陈述本身写起，保留真正的例外、证据或承接。' },
   { id: 'zh-redundant-restatement', weight: 'structure', label: '同义重复',
     reason: '后一分句在改述已说过的内容。', suggestion: '保留较清楚的表述，合并之前先检查限定条件。' },
-  { id: 'editorial-opener', weight: 'setup', label: 'Stock introduction',
+  { id: 'editorial-opener', priority: -1, weight: 'setup', label: 'Stock introduction',
     reason: 'The opening announces the discussion before naming its subject.',
     suggestion: 'Start with the specific subject, event, or action.', guidanceZh: '从具体主题、事件或行动写起。' },
   { id: 'editorial-ending', weight: 'structure', label: 'Stock conclusion',
@@ -95,7 +97,12 @@ export function protectedEditorialProse(text: string, { keepQuoteDelimiters = tr
     while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
     return !excluded[cursor] || index < excluded[cursor].start;
   });
-  const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.map(hit => {
+  const urls = bareUrlRanges(text);
+  const artifacts = [
+    ...urls.filter(({ start, end }) => /^[\w.-]+\.(?:json|csv|log|tsx?|py|md)$/i.test(text.slice(start, end))),
+    ...excluded.filter(part => part.codeStyle === 'inline' && /^`(?:npm|pnpm|git|curl) .+`$/.test(part.text)),
+  ];
+  const protectedRanges = [...excluded, ...urls, ...quotes.map(hit => {
     const trim = !keepQuoteDelimiters && /^[“‘]/u.test(hit[0]) ? 1 : 0;
     return { start: hit.index + trim, end: hit.index + hit[0].length - trim };
   }), ...[...text.matchAll(tableRow)].map(hit => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
@@ -108,7 +115,7 @@ export function protectedEditorialProse(text: string, { keepQuoteDelimiters = tr
     start = Math.max(start, range.end);
   }
   if (start < text.length) prose.push({ text: text.slice(start), start });
-  return { prose, notes };
+  return { prose, notes, quotes, artifacts };
 }
 
 type Sentence = ReturnType<typeof editorialSentences>[number];
@@ -145,8 +152,6 @@ export function inspectEditorialStructure(text: string, prose: readonly Part[], 
   const contrasts: (Cue & { formula: boolean })[] = [];
   const fiction = register === 'fiction';
   const deep = options.mode === 'deep';
-  let lastParagraphStart = 0;
-  for (const boundary of text.trimEnd().matchAll(/(?:\r?\n[ \t]*){2,}/gu)) lastParagraphStart = boundary.index + boundary[0].length;
   for (const part of prose) {
     if (parallel.test(part.text)) notes.add('parallel');
     if (sequence.test(part.text)) notes.add('sequence');
@@ -237,13 +242,6 @@ export function inspectEditorialStructure(text: string, prose: readonly Part[], 
         if (claim) mark('release-stock-claim', start, claim[0]);
       }
       if (deep && !fiction) {
-        const intro = /^(?:接下[来來][让讓]我[们們](?:一起)?深入看看|in today['’]s (?:fast[- ]paced|ever[- ]evolving|rapidly changing) (?:world|landscape)|here(?: is|['’]s) what you need to know:)/iu.exec(value);
-        if (intro && paragraphStart(start) && !specific) mark('editorial-opener', start, intro[0]);
-        const ending = /^(?:[总總]而言之|[让讓]我[们們]拭目以待|ultimately,? the future belongs to\b|in conclusion\b|to sum up\b)/iu.exec(value);
-        if (ending && start >= lastParagraphStart && !specific &&
-          (/(?:拭目以待|future belongs)/iu.test(ending[0]) || /(?:未[来來]|美好|可能性|持[续續]|显著|顯著|meaningful|essential|future|embrace|potential|opportunities)/iu.test(value))) {
-          mark('editorial-ending', start, ending[0]);
-        }
         const claim = (zh ? abstractZh : abstractEn).test(value);
         if (!adjacent || !claim || hasEvidence([prev?.text ?? '', value, next?.text ?? ''].join(' '))) finishGaps();
         if (claim && !hasEvidence([prev?.text ?? '', value, next?.text ?? ''].join(' '))) pendingGaps.push(sentence);

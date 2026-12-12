@@ -28,19 +28,20 @@ export function articleSchema(guide, canonical, origin) {
   const author = { '@type': 'Organization', name: 'NoAITell', url: origin + '/' };
   const schema = {
     '@context': 'https://schema.org', '@type': 'Article', headline: guide.h1, description: guide.description,
-    url: canonical, mainEntityOfPage: { '@type': 'WebPage', '@id': canonical }, inLanguage: 'en', author, publisher: author,
+    url: canonical, mainEntityOfPage: { '@type': 'WebPage', '@id': canonical }, inLanguage: guide.articleLanguage ?? 'en', author, publisher: author,
   };
   return `<script type="application/ld+json">${JSON.stringify(schema).replace(/</g, '\\u003c')}</script>`;
 }
 
 export function editorialNavigation(page, guides) {
   const related = guides.filter(guide => guide.topic === page.topic && guide !== page);
+  const zh = page.articleLanguage === 'zh-Hans';
   return `<aside class="guide-rail" aria-label="Guide navigation">
-    <a href="/guides/">← All guides</a>
-    <h2>In this guide</h2><ul>${[...page.body.matchAll(/<h2 id="([a-z0-9-]+)">([^<]+)<\/h2>/g)].map(
+    <a href="/guides/">← ${zh ? '全部指南' : 'All guides'}</a>
+    <h2>${zh ? '本页目录' : 'In this guide'}</h2><ul>${[...page.body.matchAll(/<h2 id="([a-z0-9-]+)">([^<]+)<\/h2>/g)].map(
       ([, id, title]) => `<li><a href="#${id}">${title}</a></li>`).join('')}</ul>
-    <h2>Try it locally</h2><a href="${page.toolLink.href}">${escape(page.toolLink.label)} ↗</a>
-    ${related.length ? `<h2>Related reading</h2><ul>${related.map(guide =>
+    <h2>${zh ? '本地试用' : 'Try it locally'}</h2><a href="${page.toolLink.href}">${escape(page.toolLink.label)} ↗</a>
+    ${related.length ? `<h2>${zh ? '延伸阅读' : 'Related reading'}</h2><ul>${related.map(guide =>
       `<li><a href="/${guide.slug}/">${escape(guide.h1)}</a></li>`).join('')}</ul>` : ''}
   </aside>`;
 }

@@ -1058,6 +1058,130 @@
     return sentences(prose, offset);
   }
 
+  // ../web/src/lib/voice-proof.ts
+  var voiceGuard = (zh) => zh ? "保留作者的个人立场、诚实的保留意见与具体例子。别把鲜明观点磨成中性的公关套话。" : "Preserve the author's personal stance, honest caveats, and concrete examples. Do not sand down sharp opinions into neutral corporate prose.";
+  var voiceRules = [
+    {
+      id: "unlinked-claims",
+      weight: "structure",
+      priority: 2,
+      label: "Missing link",
+      reason: "Two short claims leave the relationship implicit.",
+      suggestion: "Explain the mechanism with “because”, “although” or “which means”, or separate unrelated claims.",
+      guidanceZh: "用“因为”“虽然”或“也就是说”讲清两句之间的关系。无关的判断请分开写。"
+    },
+    {
+      id: "phantom-authority",
+      weight: "structure",
+      label: "Unnamed source",
+      reason: "The reader cannot identify the source of this claim.",
+      suggestion: "Cite the exact study or data. If this is your opinion, own it with “I think”.",
+      guidanceZh: "标明具体研究或数据来源。如果是个人判断，直接写“我观察到”。"
+    },
+    {
+      id: "ornate-filler",
+      weight: "structure",
+      label: "Abstract metaphor",
+      reason: "A metaphor may obscure the actual relationship.",
+      suggestion: "Name what connects or depends on what. Cite the data or state your own view.",
+      guidanceZh: "写清具体联系或依赖，注明数据来源或改为自己的观察。"
+    },
+    {
+      id: "missing-actor",
+      weight: "structure",
+      label: "Missing actor",
+      reason: "The outcome leaves responsibility unclear.",
+      suggestion: "Name who decided or acted and what caused the change, if known.",
+      guidanceZh: "如果已知，写清谁做了决定或采取了行动，交代实际原因。"
+    }
+  ];
+  var patterns = [
+    ["version", /\b(?:v\d+(?:\.\d+)+|(?:node(?:\.js)?|python|chrome|react|ios|android)\s+\d+(?:\.\d+)*|20\d\d-(?:0[1-9]|1[0-2])(?:-\d\d)?|20\d\d年\d{1,2}月)(?!\d)/gi],
+    ["measurement", /(?<![\w.])\d+(?:,\d{3})*(?:\.\d+)?[ \t]*(?:[%％元秒次天字行人台]|毫秒|分钟|小[时時]|(?:ms|s|seconds?|minutes?|hours?|days?|words?|requests?|users?|tests?|runs?|mb|gb|kb|fps|px|usd)\b)/gi],
+    ["artifact", /\b(?:Lighthouse|WebPageTest|Playwright|GitHub|Chrome DevTools|SQLite|PostgreSQL|Figma|Docker|Geekbench|Speedometer|(?:npm|pnpm|git|curl)\s+[-\w]+|[\w-]+\.(?:json|csv|log|tsx?|py|md))\b/gi],
+    ["stance", /\b(?:(?:I|we) (?:tested|measured|tried|ran|saw|observed|found|(?:still )?think|suspect|guess|prefer)|in my experience|the downside we hit|honestly)\b|我(?:们|們)?(?:亲自|親自|个人|個人)?(?:实测|實測|测试|測試|觉得|覺得|观察到|觀察到|猜|认为|認為|试过|試過)|在我看[来來]|踩[过過]的坑|代[价價]是|说实话|說實話/gi]
+  ];
+  function voiceProof(text, prose, quotes, artifacts, zh) {
+    const anchors = [];
+    const counts2 = { measurement: 0, version: 0, artifact: 0, stance: 0 };
+    const add = (kind, start, length) => {
+      anchors.push({ kind, start, end: start + length });
+      counts2[kind]++;
+    };
+    for (const part of prose) {
+      for (const [kind, pattern] of patterns) {
+        for (const hit of part.text.matchAll(pattern)) add(kind, part.start + hit.index, hit[0].length);
+      }
+    }
+    for (const quote of quotes) if (quote[0].trim().length >= 4) add("artifact", quote.index, quote[0].length);
+    for (const item of artifacts) add("artifact", item.start, item.end - item.start);
+    anchors.sort((a, b) => a.start - b.start);
+    let end = 0;
+    const distinct = anchors.filter((anchor) => {
+      if (anchor.start < end) {
+        counts2[anchor.kind]--;
+        return false;
+      }
+      end = anchor.end;
+      return true;
+    });
+    const long = zh ? (text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0) >= 250 : (text.match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/gi)?.length ?? 0) >= 150;
+    return {
+      anchorCount: distinct.length,
+      personalStanceCount: counts2.stance,
+      counts: counts2,
+      anchors: distinct,
+      guard: voiceGuard(zh),
+      nudge: !anchors.length && long ? zh ? "暂未检测到一手实测锚点或明确个人观点——比起替换同义词，先补入 1–2 个亲测数据、真实案例或你自己的直接判断更有用。" : "No first-hand anchors or personal stance detected yet — before swapping synonyms, add 1–2 concrete numbers, real examples, or your own direct take." : null
+    };
+  }
+  var authority = /\b(?:studies show|experts agree|research suggests|many believe|it is widely known)\b|据研究表明|业内普遍认为|专家指出|众所周知|大量数据显示/gi;
+  var metaphor = /\b(?:connective tissue|load-bearing assumption|tapestry of|delicate dance of)\b|底层逻辑闭环|关键抓手/gi;
+  var actor = /\b(?:decisions were made|mistakes were made|the release slipped|the timeline was impacted)\b(?!\s+by\b)|项目出现延期|方案已做调整|决定已经做出/gi;
+  var intro = /^(?:[\w-]+(?: [\w-]+){0,4} is an? [^.!?\n]{1,55}? that\b|in today['’]s (?:fast[- ]paced|ever[- ]evolving|rapidly changing)|in this article,? we will explore\b|here(?: is|['’]s) what you need to know:|所谓[^。\n]{1,32}?是指|在当今快速发展的|本文将深入探讨|接下[来來][让讓]我[们們](?:一起)?深入看看)/i;
+  var ending = /^(?:[总總]而言之|综上所述|綜上所述|展望未[来來]|未[来來]可期|[让讓]我[们們]拭目以待|ultimately,? the future belongs to\b|in conclusion\b|to sum up\b|looking ahead\b|the future is bright\b)/i;
+  var linked = /\b(?:first|second|next|finally|then|because|although|though|since|but|yet|however|therefore|so|thus|which means|as a result|while|instead|despite)\b|因为|虽然|也就是说|因此|所以|但是|然而|尽管|却|于是|导致|由于/i;
+  function shortClaim(value, zh) {
+    if (/^(?:I |We |我|说实话|在我看来|honestly |probably )/i.test(value)) return false;
+    if (!/[.。]$/.test(value) || linked.test(value) || /[,，;；:：\d]|^[-*#>]/.test(value)) return false;
+    if (zh && !/了|是|已|仍|照样|依然|失败|翻车|有效|无效|增加|下降|饱和/.test(value)) return false;
+    if (!zh && !/\b(?:is|are|was|were|has|have|can|will|still|fails?|works?|[a-z]{3,}ed)\b/i.test(value)) return false;
+    return zh ? /^[\p{Script=Han}]{4,14}。$/u.test(value) : /^[A-Z][\w'-]*(?: [\w'-]+){2,6}\.$/.test(value);
+  }
+  function voiceCues(text, prose, zh) {
+    const cues = [];
+    const first = text.search(/\S/);
+    let last = 0;
+    for (const split of text.trimEnd().matchAll(/\r?\n[ \t]*\r?\n/g)) last = split.index + split[0].length;
+    for (const part of prose) {
+      let previous;
+      for (const sentence of editorialSentences(part.text, part.start)) {
+        const value = sentence.text.trim();
+        const start = sentence.start + sentence.text.length - sentence.text.trimStart().length;
+        const mark = (ruleId, hit) => {
+          const at = start + hit.index;
+          cues.push({ ruleId, start: at, end: at + hit[0].length });
+        };
+        const open = start === first && intro.exec(value);
+        const close = start >= last && ending.exec(value);
+        if (open) mark("editorial-opener", open);
+        if (close) mark("editorial-ending", close);
+        const after = text.slice(start + value.length, start + value.length + 24);
+        const cited = /\[\d+\]|https?:|doi:|\b(?:19|20)\d\d\b|et al\.|《|来源|据.{2,16}(大学|研究院)/i.test(value) || /^\s*(?:https?:|\[)/.test(after);
+        if (!cited) for (const hit of value.matchAll(authority)) mark("phantom-authority", hit);
+        for (const hit of value.matchAll(metaphor)) mark("ornate-filler", hit);
+        for (const hit of value.matchAll(actor)) mark("missing-actor", hit);
+        if (shortClaim(value, zh)) {
+          if (previous && !/\n/.test(text.slice(previous.start + previous.text.length, start))) {
+            cues.push({ ruleId: "unlinked-claims", start: previous.start, end: start + value.length });
+            previous = void 0;
+          } else previous = { text: value, start };
+        } else previous = void 0;
+      }
+    }
+    return cues;
+  }
+
   // ../web/src/lib/editorial-audit.ts
   var han = new RegExp("\\p{Script=Han}", "u");
   var hanCount = (text) => text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0;
@@ -1092,6 +1216,7 @@
     "bold-list-density"
   ]);
   var precisionRules = [
+    ...voiceRules,
     {
       id: "adjacent-isomorphism",
       weight: "cadence",
@@ -1137,6 +1262,7 @@
     },
     {
       id: "editorial-opener",
+      priority: -1,
       weight: "setup",
       label: "Stock introduction",
       reason: "The opening announces the discussion before naming its subject.",
@@ -1197,7 +1323,12 @@
       while (excluded[cursor] && excluded[cursor].end <= index) cursor++;
       return !excluded[cursor] || index < excluded[cursor].start;
     });
-    const protectedRanges = [...excluded, ...bareUrlRanges(text), ...quotes.map((hit) => {
+    const urls = bareUrlRanges(text);
+    const artifacts = [
+      ...urls.filter(({ start: start2, end }) => /^[\w.-]+\.(?:json|csv|log|tsx?|py|md)$/i.test(text.slice(start2, end))),
+      ...excluded.filter((part) => part.codeStyle === "inline" && /^`(?:npm|pnpm|git|curl) .+`$/.test(part.text))
+    ];
+    const protectedRanges = [...excluded, ...urls, ...quotes.map((hit) => {
       const trim = !keepQuoteDelimiters && /^[“‘]/u.test(hit[0]) ? 1 : 0;
       return { start: hit.index + trim, end: hit.index + hit[0].length - trim };
     }), ...[...text.matchAll(tableRow)].map((hit) => ({ start: hit.index, end: hit.index + hit[0].length }))].sort((a, b) => a.start - b.start);
@@ -1210,7 +1341,7 @@
       start = Math.max(start, range.end);
     }
     if (start < text.length) prose.push({ text: text.slice(start), start });
-    return { prose, notes };
+    return { prose, notes, quotes, artifacts };
   }
   var hasEvidence = (text) => evidence.test(text);
   var countUnits = (text, zh) => zh ? hanCount(text) : text.match(/\b[\w’'-]+\b/g)?.length ?? 0;
@@ -1237,8 +1368,6 @@
     const contrasts = [];
     const fiction = register2 === "fiction";
     const deep = options.mode === "deep";
-    let lastParagraphStart = 0;
-    for (const boundary of text.trimEnd().matchAll(/(?:\r?\n[ \t]*){2,}/gu)) lastParagraphStart = boundary.index + boundary[0].length;
     for (const part of prose) {
       if (parallel.test(part.text)) notes.add("parallel");
       if (sequence.test(part.text)) notes.add("sequence");
@@ -1324,12 +1453,6 @@
           if (claim) mark("release-stock-claim", start, claim[0]);
         }
         if (deep && !fiction) {
-          const intro = /^(?:接下[来來][让讓]我[们們](?:一起)?深入看看|in today['’]s (?:fast[- ]paced|ever[- ]evolving|rapidly changing) (?:world|landscape)|here(?: is|['’]s) what you need to know:)/iu.exec(value);
-          if (intro && paragraphStart(start) && !specific) mark("editorial-opener", start, intro[0]);
-          const ending = /^(?:[总總]而言之|[让讓]我[们們]拭目以待|ultimately,? the future belongs to\b|in conclusion\b|to sum up\b)/iu.exec(value);
-          if (ending && start >= lastParagraphStart && !specific && (/(?:拭目以待|future belongs)/iu.test(ending[0]) || /(?:未[来來]|美好|可能性|持[续續]|显著|顯著|meaningful|essential|future|embrace|potential|opportunities)/iu.test(value))) {
-            mark("editorial-ending", start, ending[0]);
-          }
           const claim = (zh ? abstractZh : abstractEn).test(value);
           if (!adjacent || !claim || hasEvidence([prev?.text ?? "", value, next?.text ?? ""].join(" "))) finishGaps();
           if (claim && !hasEvidence([prev?.text ?? "", value, next?.text ?? ""].join(" "))) pendingGaps.push(sentence);
@@ -2054,6 +2177,15 @@
     const legacy = locale === "auto" ? legacyLanguage(diff2 ? text : prose.map((part) => part.text).join(" ")) : locale;
     const language = detected ?? legacy;
     const ruleLocale = detected === "zh" ? "zh" : detected === "en" && options?.language !== "auto" ? "en" : detected ? "auto" : locale;
+    const voiceSource = !diff2 && (language === "en" || language === "zh") ? protectedText ?? protectedEditorialProse(text) : null;
+    const proof = voiceSource && voiceProof(text, voiceSource.prose, voiceSource.quotes, voiceSource.artifacts, language === "zh");
+    if (voiceSource && !hardOnly && register2 !== "fiction") {
+      for (const { ruleId, start, end } of voiceCues(text, voiceSource.prose, language === "zh")) {
+        const cue = structuralMatch(ruleId, start, end);
+        if (language === "zh") cue.suggestion = structureById[ruleId].guidanceZh ?? cue.suggestion;
+        structural.push(cue);
+      }
+    }
     const precision = !hardOnly && protectedText && contextual2 && (language === "en" || language === "zh") && inspectEditorialStructure(text, prose, protectedText.notes, ruleLocale, language, register2, options);
     if (precision) {
       if (!diff2) {
@@ -2105,6 +2237,7 @@
           const start = part.start + hit.index;
           if (technical && exactTerms.test(part.text.slice(hit.index, hit.index + 40))) continue;
           const plain = hit[0].toLowerCase().replaceAll("’", "'").replace(/\s+/g, " ");
+          if (/^(?:说实话|說實話|我觉得|我猜|i think|probably|honestly)$/i.test(plain)) continue;
           if (contextual2 && (skipEditorialLexical(plain) || register2 === "fiction")) continue;
           if (native === "zh" && technical && exemptTechnicalChinese.test(plain)) continue;
           while (lexical[current] && lexical[current].end <= start) current++;
@@ -2280,6 +2413,7 @@
       rhythm: { sentenceCount: lengths.length, sentenceLengths: lengths.map((sentence) => sentence.words), variance, uniform },
       emDashesPer100Words,
       words,
+      ...proof ? { voiceProof: proof } : {},
       ...cadence ? { nativeCadence: cadence.metrics } : {},
       ...precision ? {
         mode: options?.mode ?? "safe",
