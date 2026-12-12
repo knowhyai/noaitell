@@ -24,10 +24,11 @@ function editorialPanel() {
     <label>体裁 <select id="editorialRegister">${registers.map(value => `<option value="${value}" ${value === register ? 'selected' : ''}>${esc(registerPresets[value].label)}</option>`).join('')}</select></label></div>
     <p class="hint">${stale ? '重新体检后查看当前稿件结果。' : `写作线索 ${editorialAudit.score}/100 · 套话 ${editorialAudit.counts.clichés} · 结构骨架 ${structural.length}`}</p>
     ${stale ? '' : `<ul class="editorial-dimensions">${editorialAudit.naturalness.map(item => `<li>${item.zh} <b>${item.score ?? '—'}</b></li>`).join('')}</ul>
+    ${editorialAudit.voiceProof?.nudge ? `<p class="hint">${esc(editorialAudit.voiceProof.nudge)}</p>` : ''}
     ${structural.length ? `<details><summary>查看结构骨架线索</summary><ul>${structural.slice(0, 30).map(match => `<li><strong>${esc(match.label)}</strong> · 第 ${match.line} 行 <code>${esc(match.text)}</code><br/>${esc(match.suggestion)}</li>`).join('')}</ul></details>` : ''}`}
     </article>`;
 }
-function render(){ const has=!!original.trim(), active=analysis.findings.filter(f=>!f.ignored), nohits=has&&!active.length; const formattedDensity=analysis.density===null?'短文本仅显示次数':`${analysis.density} 处 / 千可见字符`;
+function render(){ const has=!!original.trim(), active=analysis.findings.filter(f=>!f.ignored), nohits=has&&!active.length&&!editorialAudit.matches.length; const formattedDensity=analysis.density===null?'短文本仅显示次数':`${analysis.density} 处 / 千可见字符`;
 const hadFocus=document.activeElement?.id==='editor', caret=hadFocus?(document.activeElement as HTMLTextAreaElement).selectionStart:0;
 app.innerHTML=`<header><span class="brand"><span>◇</span> NoAITell</span><div class="taglines"><b>Spot AI writing patterns. Keep your meaning.</b><span>检查并清理 AI 文本中的格式残留与模板化表达</span></div><div class="local" title="文本不出本机">⌾ 本地运行 · 不上传</div></header>
 <section class="summary"><div><small>句式命中密度</small><strong>${has?formattedDensity:'—'}</strong></div><div><small>格式命中</small><strong>${has?analysis.formatHits:'—'}</strong></div><div><small>待复核</small><strong>${has?analysis.reviewCount:'—'}</strong></div><p>数值不代表 AI 生成概率。隐形字符：${has?analysis.invisibleCount:'—'} 处</p></section>

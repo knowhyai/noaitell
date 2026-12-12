@@ -52,7 +52,7 @@ function voicePanel(audit: Audit, source: string) {
     <h3>${zh ? '个人声音与一手锚点' : 'Personal Voice &amp; First-Hand Proof'} <b>${proof.anchorCount}</b></h3>
     <dl>${Object.values(proof.counts).map((n, i) => `<div><dt>${labels[i]}</dt><dd>${n}</dd></div>`).join('')}</dl>
     ${proof.nudge ? `<p>${proof.nudge}</p>` : ''}
-    <p>${zh ? '仅供核对，不计入扣分。' : 'Clues to verify · no score penalty'}</p>
+    <p>${zh ? '锚点供你核对。长稿多次出现套话又缺少锚点时，具体度会降低。' : 'Check these clues. Longer drafts with repeated stock phrasing and no anchors score lower on specificity.'}</p>
     ${proof.anchorCount ? `<details><summary>${zh ? '查看一手锚点' : 'Show highlights'}</summary><div class="proof-marks">${proof.anchors.slice(0, 60).map(a =>
       `<mark>${esc(source.slice(a.start, a.end))}</mark>`).join(' ')}${proof.anchorCount > 60 ? ' …' : ''}</div></details>` : ''}
     ${cues.length ? `<details><summary>${zh ? '只看论证与结构' : 'Review reasoning & structure'} (${cues.length})</summary><ol>${cues.slice(0, 30).map(c =>
@@ -72,8 +72,10 @@ export function telemetry(audit: Audit | null, id?: string, source?: string, isP
   ] as const;
   const naturalness = audit?.naturalness ?? summarizeNaturalness({ directness: 0, rhythm: 0, specificity: 0, structure: 0, cleanliness: 0 }, false);
   const preset = registerPresets[audit?.register ?? 'general'];
-  const rhythm = audit && source ? native ? audit.rhythm : cadenceFromRhythm(source, audit.rhythm, audit.language, audit.register) : null;
-  const suggestions = native && audit ? (audit.rhythm.uniform && audit.language !== 'en' ? [nativeCopy[audit.language].revise] : [])
+  const showRhythmCue = audit?.matches.some(m => m.ruleId === 'uniform-rhythm') ?? false;
+  const rhythm = audit && source ? native ? audit.rhythm
+    : cadenceFromRhythm(source, { ...audit.rhythm, uniform: showRhythmCue }, audit.language, audit.register) : null;
+  const suggestions = native && audit ? (showRhythmCue && audit.language !== 'en' ? [nativeCopy[audit.language].revise] : [])
     : rhythm && 'suggestions' in rhythm ? rhythm.suggestions as string[] : [];
   return `<aside class="tell-telemetry"${id ? ` id="${esc(id)}" tabindex="-1"` : ''} aria-label="Writing telemetry">
     <div class="tell-score"><div><h2>AI Tell Score</h2><p>${isPreview ? 'Source draft before cleanup.' : 'Observable writing cues and copy artifacts.'}</p></div><strong>${stats(audit?.score)}<small> / 100</small></strong></div>

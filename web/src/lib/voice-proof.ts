@@ -1,9 +1,11 @@
+import { frameRules } from './editorial-frames';
 import { editorialSentences } from './editorial-sentences';
 
 export const voiceGuard = (zh: boolean) => zh ? '保留作者的个人立场、诚实的保留意见与具体例子。别把鲜明观点磨成中性的公关套话。'
       : "Preserve the author's personal stance, honest caveats, and concrete examples. Do not sand down sharp opinions into neutral corporate prose.";
 
 export const voiceRules = [
+  ...frameRules,
   { id: 'unlinked-claims', weight: 'structure', priority: 2, label: 'Missing link',
     reason: 'Two short claims leave the relationship implicit.',
     suggestion: 'Explain the mechanism with “because”, “although” or “which means”, or separate unrelated claims.',
@@ -32,7 +34,7 @@ const patterns: [Kind, RegExp][] = [
   ['stance', /\b(?:(?:I|we) (?:tested|measured|tried|ran|saw|observed|found|(?:still )?think|suspect|guess|prefer)|in my experience|the downside we hit|honestly)\b|我(?:们|們)?(?:亲自|親自|个人|個人)?(?:实测|實測|测试|測試|觉得|覺得|观察到|觀察到|猜|认为|認為|试过|試過)|在我看[来來]|踩[过過]的坑|代[价價]是|说实话|說實話/gi],
 ];
 
-export function voiceProof(text: string, prose: Part[], quotes: RegExpMatchArray[], artifacts: { start: number; end: number }[], zh: boolean) {
+export function voiceProof(prose: Part[], quotes: RegExpMatchArray[], artifacts: { start: number; end: number }[], zh: boolean, recurring = false) {
   const anchors: { kind: Kind; start: number; end: number }[] = [];
   const counts = { measurement: 0, version: 0, artifact: 0, stance: 0 };
   const add = (kind: Kind, start: number, length: number) => {
@@ -57,8 +59,9 @@ export function voiceProof(text: string, prose: Part[], quotes: RegExpMatchArray
     end = anchor.end;
     return true;
   });
-  const long = zh ? (text.match(/\p{Script=Han}/gu)?.length ?? 0) >= 250
-    : (text.match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/gi)?.length ?? 0) >= 150;
+  const body = prose.map(part => part.text).join(' ');
+  const long = zh ? (body.match(/\p{Script=Han}/gu)?.length ?? 0) >= (recurring ? 120 : 250)
+    : (body.match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/gi)?.length ?? 0) >= (recurring ? 100 : 150);
   return { anchorCount: distinct.length, personalStanceCount: counts.stance, counts, anchors: distinct,
     guard: voiceGuard(zh),
     nudge: !anchors.length && long ? zh

@@ -154,19 +154,19 @@ function segment(text) {
     let end = opening.lastIndex, kind, codeStyle;
     const fence = /^ {0,3}(`{3,}|~{3,})/.exec(match[0]);
     if (fence) {
-      const closing = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}[ \\t]*\\r?$`, "gm");
-      closing.lastIndex = end;
-      const close = closing.exec(text);
+      const closing2 = new RegExp(`^ {0,3}${fence[1][0]}{${fence[1].length},}[ \\t]*\\r?$`, "gm");
+      closing2.lastIndex = end;
+      const close = closing2.exec(text);
       end = close ? close.index + close[0].length : text.length;
       kind = "code";
       codeStyle = "fenced";
     } else if (/^ {0,3}>/.test(match[0])) {
       kind = "quote";
     } else if (match[0][0] === "`") {
-      const closing = /`+/g;
-      closing.lastIndex = end;
+      const closing2 = /`+/g;
+      closing2.lastIndex = end;
       let close;
-      while ((close = closing.exec(text)) && close[0].length !== match[0].length) {
+      while ((close = closing2.exec(text)) && close[0].length !== match[0].length) {
       }
       if (!close || text.slice(end, close.index).includes("\n")) continue;
       end = close.index + close[0].length;
@@ -1238,6 +1238,99 @@ function nativeShape(text, offset, language, technical) {
   return cues;
 }
 
+// ../web/src/lib/editorial-frames.ts
+var frameRules = [
+  {
+    id: "zh-manual-list",
+    weight: "steps",
+    priority: -1,
+    label: "说明书式机械列举",
+    reason: "连续几项用同一个开头，读者看不出主次。",
+    suggestion: "先说最重要的一项，补一个实际场景，说明为什么优先处理它。操作有先后顺序时保留步骤。"
+  },
+  {
+    id: "zh-couplet",
+    weight: "structure",
+    priority: -1,
+    label: "工整对偶",
+    reason: "对称的句式可能遮住判断的依据。",
+    suggestion: "直接写出你的判断，再说清谁会受到什么具体影响。"
+  },
+  {
+    id: "zh-callback",
+    weight: "engagement",
+    priority: -1,
+    label: "首尾呼应式反问",
+    reason: "模板式互动可能让读者等不到你的答案。",
+    suggestion: "直接亮明你的结论或下一步打算。需要读者反馈时，问一个具体问题。"
+  },
+  {
+    id: "en-stacked-hook",
+    weight: "structure",
+    label: "Stacked one-line hook",
+    reason: "Several short lines build suspense before giving the reader a claim.",
+    suggestion: "Lead with the claim and connect it to the example that changed your mind."
+  }
+];
+var ordinal = /^第([一二三四五六七八九十])([种类个点步])(.+)/u;
+var concrete = /\d|`|实测|我觉得|命令|运行|执行|输入|安装|\b(?:npm|git|curl|python|docker)\b/i;
+var couplet = /[^，。！？；,\s]{1,16}事小[，,]\s*[^，。！？；,\s]{1,24}事大|表面上.{1,40}?(?:本质上|实际上|实质上).{1,40}|看似.{1,32}?实则.{1,32}|(?:说到底|归根结底)[，,]\s*.{0,32}?从来不是.{1,40}|(?:工具|技术)本身没有对错[，,]\s*关键在于.{1,40}|问题从来不在.{1,40}?而在于.{1,40}/gu;
+var closing = /回到(?:开头|最初|最开始)的问题(?:[：:]\s*)?|(?:换成你|如果是你|换作是你)[，,]\s*(?:你?会)?.{1,48}?吗|不妨问自己一个问题|欢迎在评论区(?:聊聊|留言|分享你的看法)/u;
+function* lists(lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const first = ordinal.exec(lines[i].text);
+    if (!first || first[1] !== "一") continue;
+    let n = 1;
+    while (i + n < lines.length) {
+      const item = ordinal.exec(lines[i + n].text);
+      if (!item || item[1] !== "一二三四五六七八九十"[n] || item[2] !== first[2]) break;
+      n++;
+    }
+    if (n < 2) continue;
+    const second = lines[i + 1].text.slice(3);
+    if (n === 2 && !(first[3].startsWith("是") && second.startsWith("是")) && (first[3].length < 2 || first[3].slice(0, 2) !== second.slice(0, 2))) continue;
+    if (lines.slice(i, i + n).some((line) => concrete.test(line.text))) continue;
+    const { start, text } = lines[i];
+    yield { ruleId: "zh-manual-list", start, end: start + text.length };
+  }
+}
+function* editorialFrames(source, prose, zh, technical) {
+  let tail = 0, last = 0;
+  if (zh) for (const line of source.matchAll(/^[ \t]*\S/gm)) {
+    tail = last;
+    last = line.index;
+  }
+  let callback = false;
+  for (const part of prose) {
+    if (!zh) {
+      for (const hit of part.text.matchAll(/\bit(?:['’]s| is) not about [^.!?\d\r\n]{1,60}\.\s*it(?:['’]s| is) about [^.!?\d\r\n]{1,60}(?=[.!?]|$)/gi)) {
+        const start = part.start + hit.index;
+        yield { ruleId: "en-about", start, end: start + hit[0].length };
+      }
+      const hook = /^(?:Read that again|Let that sink in|Here's the truth|The truth\?|The secret\?|Hard truth|Unpopular opinion|Stop scrolling)[.:!?]*[ \t]*\r?\n(?:\s*[A-Za-z’']+(?: +[A-Za-z’']+){0,6}[.!?][ \t]*(?:\r?\n|$)){3,}/im.exec(part.text);
+      if (hook) yield { ruleId: "en-stacked-hook", start: part.start + hook.index, end: part.start + hook.index + hook[0].trimEnd().length };
+      continue;
+    }
+    const lines = [...part.text.matchAll(/[^。！？；!?\r\n]+/gu)].filter((hit) => hit[0].trim()).map((hit) => ({
+      start: part.start + hit.index + hit[0].length - hit[0].trimStart().length,
+      text: hit[0].trim()
+    }));
+    if (!technical) yield* lists(lines);
+    for (const { start, text } of lines) {
+      if (!concrete.test(text)) for (const hit2 of text.matchAll(couplet)) {
+        const suggestion = hit2[0].startsWith("看似") ? "指出具体错在哪里，给出读者可以核对的例子。" : hit2[0].startsWith("表面上") ? "说明判断背后的原因，补上从现象到结论的依据。" : void 0;
+        yield { ruleId: "zh-couplet", start: start + hit2.index, end: start + hit2.index + hit2[0].length, suggestion };
+      }
+      if (callback || start < tail) continue;
+      const hit = closing.exec(text);
+      if (hit) {
+        callback = true;
+        yield { ruleId: "zh-callback", start: start + hit.index, end: start + text.length };
+      }
+    }
+  }
+}
+
 // ../web/src/lib/editorial-sentences.ts
 function editorialSentences(text, offset = 0) {
   const prose = text.replace(
@@ -1250,6 +1343,7 @@ function editorialSentences(text, offset = 0) {
 // ../web/src/lib/voice-proof.ts
 var voiceGuard = (zh) => zh ? "保留作者的个人立场、诚实的保留意见与具体例子。别把鲜明观点磨成中性的公关套话。" : "Preserve the author's personal stance, honest caveats, and concrete examples. Do not sand down sharp opinions into neutral corporate prose.";
 var voiceRules = [
+  ...frameRules,
   {
     id: "unlinked-claims",
     weight: "structure",
@@ -1290,7 +1384,7 @@ var patterns = [
   ["artifact", /\b(?:Lighthouse|WebPageTest|Playwright|GitHub|Chrome DevTools|SQLite|PostgreSQL|Figma|Docker|Geekbench|Speedometer|(?:npm|pnpm|git|curl)\s+[-\w]+|[\w-]+\.(?:json|csv|log|tsx?|py|md))\b/gi],
   ["stance", /\b(?:(?:I|we) (?:tested|measured|tried|ran|saw|observed|found|(?:still )?think|suspect|guess|prefer)|in my experience|the downside we hit|honestly)\b|我(?:们|們)?(?:亲自|親自|个人|個人)?(?:实测|實測|测试|測試|觉得|覺得|观察到|觀察到|猜|认为|認為|试过|試過)|在我看[来來]|踩[过過]的坑|代[价價]是|说实话|說實話/gi]
 ];
-function voiceProof(text, prose, quotes, artifacts, zh) {
+function voiceProof(prose, quotes, artifacts, zh, recurring = false) {
   const anchors = [];
   const counts2 = { measurement: 0, version: 0, artifact: 0, stance: 0 };
   const add = (kind, start, length) => {
@@ -1314,7 +1408,8 @@ function voiceProof(text, prose, quotes, artifacts, zh) {
     end = anchor.end;
     return true;
   });
-  const long = zh ? (text.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0) >= 250 : (text.match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/gi)?.length ?? 0) >= 150;
+  const body = prose.map((part) => part.text).join(" ");
+  const long = zh ? (body.match(new RegExp("\\p{Script=Han}", "gu"))?.length ?? 0) >= (recurring ? 120 : 250) : (body.match(/[a-z0-9]+(?:['’-][a-z0-9]+)*/gi)?.length ?? 0) >= (recurring ? 100 : 150);
   return {
     anchorCount: distinct.length,
     personalStanceCount: counts2.stance,
@@ -1381,7 +1476,7 @@ var tableRow = /^[ \t]*\|[^\r\n]*\|[ \t]*$|^[ \t]*[^\r\n|]+\|[^\r\n]*(?=\r?\n[ \
 var evidence = /\d|\b(?:for example|for instance|measured|benchmark|logs? show)\b|例如|譬如|实测|實測|日志显示|日誌顯示/u;
 var abstractZh = /显著提升|顯著提升|大幅优化|大幅優化|全面改善|有效赋能|有效賦能|持续增强|持續增強/u;
 var abstractEn = /\b(?:(?:significantly|substantially|dramatically) (?:improv(?:e|es|ed|ing)|enhanc(?:e|es|ed|ing)|optimiz(?:e|es|ed|ing))|drive[sn]? meaningful (?:change|growth)|unlock[sn]? new possibilities)\b/i;
-var zhContrast = /(?:不是[^。！？；!?]{1,60}?而是|并非[^。！？；!?]{1,60}?而是|並非[^。！？；!?]{1,60}?而是|不在[于於][^。！？；!?]{1,60}?而在[于於]|表面[^。！？；!?]{1,60}?实则|表面[^。！？；!?]{1,60}?實則|[与與]其[说說][^。！？；!?]{1,60}?不如[说說])[^。！？；!?]{1,45}/gu;
+var zhContrast = /(?:不只是[^。！？；!?]{1,60}?更是|不是[^。！？；!?]{1,60}?而是|并非[^。！？；!?]{1,60}?而是|並非[^。！？；!?]{1,60}?而是|不在[于於][^。！？；!?]{1,60}?而在[于於]|表面[^。！？；!?]{1,60}?实则|表面[^。！？；!?]{1,60}?實則|[与與]其[说說][^。！？；!?]{1,60}?不如[说說])[^。！？；!?]{1,45}/gu;
 var enContrast = /\b(?:not(?: just| only)?|isn['’]t just)[^.!?]{1,100}?(?:,\s*but|[—–;]\s*(?:but|it['’]s|it is)|,\s*it['’]s)\b[^.!?]{1,80}/gi;
 var question = /[?？]+$/u;
 var sequence = /\b(?:first|second|finally)\b|首先|其次|先[^。！？\r\n]{1,32}?(?:再|然后|然後)/iu;
@@ -1603,7 +1698,7 @@ function inspectEditorialStructure(text, prose, notes, locale, language, registe
         continue;
       }
       for (const hit of value.matchAll(zh ? zhContrast : enContrast)) {
-        const formula = paragraphStart(start) && !specific && (zh ? /^(?:真正(?:重要|关键|關鍵)的)?不是.{1,50}而是.{0,30}(?:价值|價值|未来|未來|变革|變革|可能性)/u.test(value) : /^it(?:['’]s| is) not just\b.*?—\s*it(?:['’]s| is)\b.*\b(?:future|transformation|possibilities|paradigm|a new way)\b/i.test(value));
+        const formula = !specific && (zh && /^[与與]其[说說]/u.test(hit[0]) || paragraphStart(start) && (zh ? /^(?:真正(?:重要|关键|關鍵)的)?不是.{1,50}而是.{0,30}(?:价值|價值|未来|未來|变革|變革|可能性)/u.test(value) : /^it(?:['’]s| is) not just\b.*?—\s*it(?:['’]s| is)\b.*\b(?:future|transformation|possibilities|paradigm|a new way)\b/i.test(value)));
         contrasts.push({
           ruleId: zh ? "zh-contrast" : "en-contrast",
           start: start + hit.index,
@@ -2166,10 +2261,11 @@ function nativeCadence(source, prose, language) {
   const enough = totalUnits >= minimumUnits;
   const bigrams = enough && language === "zh" ? ngrams(masked, 2) : null;
   const trigrams = enough && language === "zh" ? ngrams(masked, 3) : null;
+  const flatChinese = language === "zh" && lengths.length >= 6 && burstinessCv !== null && burstinessCv <= 0.25 && lengths.every(({ words }) => words >= 8 && words <= 32 && Math.abs(words - mean) <= mean * 0.4) && lengths.reduce((max, s) => Math.max(max, s.words), 0) - lengths.reduce((min, s) => Math.min(min, s.words), Infinity) <= 14;
   return {
     lengths,
     variance,
-    uniform: enough && lengths.length >= 3 && burstinessCv !== null && burstinessCv <= 0.12,
+    uniform: enough && lengths.length >= 3 && burstinessCv !== null && (burstinessCv <= 0.12 || flatChinese),
     metrics: {
       unit: language === "zh" ? "han-character" : language === "ja" ? "japanese-character" : "word",
       totalUnits,
@@ -2366,8 +2462,12 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   const language = detected ?? legacy;
   const ruleLocale = detected === "zh" ? "zh" : detected === "en" && options?.language !== "auto" ? "en" : detected ? "auto" : locale;
   const voiceSource = !diff && (language === "en" || language === "zh") ? protectedText ?? protectedEditorialProse(text) : null;
-  const proof = voiceSource && voiceProof(text, voiceSource.prose, voiceSource.quotes, voiceSource.artifacts, language === "zh");
   if (voiceSource && !hardOnly && register !== "fiction") {
+    for (const frame of editorialFrames(text, voiceSource.prose, language === "zh", technical)) {
+      const cue = structuralMatch(frame.ruleId, frame.start, frame.end);
+      if (frame.suggestion) cue.suggestion = frame.suggestion;
+      structural.push(cue);
+    }
     for (const { ruleId, start, end } of voiceCues(text, voiceSource.prose, language === "zh")) {
       const cue = structuralMatch(ruleId, start, end);
       if (language === "zh") cue.suggestion = structureById[ruleId].guidanceZh ?? cue.suggestion;
@@ -2391,7 +2491,8 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   }
   const chineseDashes = [];
   const inChinese = chinesePunctuationContext(text, ruleLocale);
-  const cadence = native ? nativeCadence(text, prose, native) : null;
+  const profile = native ?? (language === "zh" ? "zh" : null);
+  const cadence = profile ? nativeCadence(text, prose, profile) : null;
   for (const part of prose) {
     const lexical = native && !hardOnly && register !== "fiction" ? nativeLexical(part.text, part.start, native, technical) : [];
     matches.push(...lexical);
@@ -2507,7 +2608,7 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   const mean = words / Math.max(1, lengths.length);
   const variance = cadence ? cadence.variance : lengths.length < 2 ? null : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
   const uniform = cadence?.uniform ?? (lengths.length >= 3 && variance !== null && variance <= 2);
-  if (native === "zh" && cadence?.metrics.status === "insufficient_length") {
+  if (profile === "zh" && cadence?.metrics.status === "insufficient_length") {
     for (let i = structural.length - 1; i >= 0; i--) {
       if (structureById[structural[i].ruleId].weight === "cadence" && structural[i].ruleId !== "native-zh-bold") structural.splice(i, 1);
     }
@@ -2545,24 +2646,6 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
       matches.push(...unclaimedChineseDashes);
     }
   }
-  const repeated = native === "zh" && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 && (cadence?.metrics.trigrams?.repetitionRate ?? 0) > 0.7;
-  if (!hardOnly && (uniform || repeated) && (!contextual2 || native) && (!native || preset.cadence)) {
-    const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
-    let cursor = 0;
-    const sentence = lengths.find(({ start, text: value }) => {
-      while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
-      return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
-    });
-    if (sentence) {
-      const cue = structuralMatch(repeated ? "native-zh-ngram" : "uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length);
-      if (native && !repeated) {
-        cue.label = { zh: "句长接近", ja: "文の長さの偏り", es: "Longitud de frase uniforme", fr: "Longueur des phrases uniforme", de: "Gleich lange Sätze" }[native];
-        cue.reason = nativeCopy[native].rhythm;
-        cue.suggestion = nativeCopy[native].revise;
-      }
-      owners.accepted.push(cue);
-    }
-  }
   const scored = matches.filter((match) => !match.coveredBy);
   const count = (category) => scored.filter((match) => match.category === category).length;
   const transitions2 = count("transition");
@@ -2571,6 +2654,29 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   const punctuation = matches.filter((match) => match.category === "punctuation").length;
   const requiredCleanup = invisible2.filter((match) => match.replacement !== void 0).length;
   const structurePoints = (key) => preset[structureById[key].weight];
+  const recurring = !hardOnly && register !== "fiction" && clichés + owners.accepted.filter(
+    (cue) => !cue.coveredBy && structureById[cue.ruleId].weight !== "cadence"
+  ).length >= 2;
+  const proof = voiceSource && voiceProof(voiceSource.prose, voiceSource.quotes, voiceSource.artifacts, language === "zh", recurring);
+  const firstPersonNote = lengths.length < 6 && !!proof?.personalStanceCount && proof.anchorCount >= 2;
+  const repeated = profile === "zh" && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 && (cadence?.metrics.trigrams?.repetitionRate ?? 0) > 0.7;
+  if (!hardOnly && (uniform && !firstPersonNote || repeated) && (!contextual2 || profile) && (!profile || preset.cadence)) {
+    const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
+    let cursor = 0;
+    const sentence = lengths.find(({ start, text: value }) => {
+      while (cursor < conflicts.length && conflicts[cursor].end <= start) cursor++;
+      return !conflicts[cursor] || conflicts[cursor].start >= start + value.length;
+    });
+    if (sentence) {
+      const cue = structuralMatch(repeated ? "native-zh-ngram" : "uniform-rhythm", sentence.start, sentence.start + sentence.text.trimEnd().length);
+      if (profile && !repeated) {
+        cue.label = { zh: "句长接近", ja: "文の長さの偏り", es: "Longitud de frase uniforme", fr: "Longueur des phrases uniforme", de: "Gleich lange Sätze" }[profile];
+        cue.reason = nativeCopy[profile].rhythm;
+        cue.suggestion = nativeCopy[profile].revise;
+      }
+      owners.accepted.push(cue);
+    }
+  }
   const scoredStructure = owners.accepted.filter((match) => !match.coveredBy);
   const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
   const structuralByWeight = (key) => scoredStructure.reduce((sum, match) => sum + (structureById[match.ruleId].weight === key ? structurePoints(match.ruleId) : 0), 0);
@@ -2582,8 +2688,8 @@ function auditAiTells(text, locale = "auto", expanded = false, register = "gener
   };
   const naturalness = summarizeNaturalness({
     directness: transitions2 * preset.lexical * 3 + structuralByWeight("setup") * 4,
-    rhythm: structuralByWeight("cadence") * 4 + (!hardOnly && !contextual2 && !native && uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
-    specificity: vocabulary2 * preset.lexical * 3,
+    rhythm: structuralByWeight("cadence") * 4 + (!hardOnly && !contextual2 && !profile && !firstPersonNote && uniform && !owners.accepted.some((match) => match.ruleId === "uniform-rhythm") ? preset.cadence * 4 : 0),
+    specificity: vocabulary2 * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
     structure: (structuralByWeight("structure") + structuralByWeight("steps") + structuralByWeight("engagement")) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4
   }, words > 0 || diff && scoredStructure.length > 0);

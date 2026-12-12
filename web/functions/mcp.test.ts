@@ -225,3 +225,13 @@ it('serves read-only discovery and multilingual spans over HTTP', async () => {
   });
   expect((await call('audit_multilingual_text', { text: 'A draft', language: 'it' })).isError).toBe(true);
 });
+
+it('maps editorial mode aliases and explains conflicting intensity on multilingual calls', async () => {
+  const call = async (args: Record<string, string>) => (await (await post(request('tools/call', {
+    name: 'audit_multilingual_text', arguments: { text: '看似合理实则错误。', ...args },
+  }), recent)).json()).result;
+  expect((await call({ mode: 'deep' })).structuredContent).toEqual((await call({ intensity: 'deep' })).structuredContent);
+  expect((await call({ mode: 'safe' })).structuredContent.intensity).toBe('balanced');
+  expect((await call({ mode: 'deep', intensity: 'hard' })).content[0].text).toContain('Conflicting mode and intensity');
+  expect((await call({ mode: 'strong' })).content[0].text).toContain('Invalid mode');
+});

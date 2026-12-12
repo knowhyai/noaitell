@@ -7,6 +7,7 @@ import { editorialRules, isTechnicalRegister, registerPresets, structureById, ty
 import { summarizeNaturalness } from './naturalness';
 import { decorativeHeading, isUnifiedDiff, markdownReviewLines, narratorComment, reviewDocuments } from './code-review';
 import { editorialSentences } from './editorial-sentences';
+import { editorialFrames } from './editorial-frames';
 import { voiceProof, voiceCues } from './voice-proof';
 import { contextualLegacyRules, inspectEditorialStructure, protectedEditorialProse, skipEditorialLexical,
   type EditorialOptions } from './editorial-audit';
@@ -236,8 +237,12 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   const ruleLocale = detected === 'zh' ? 'zh' : detected === 'en' && options?.language !== 'auto' ? 'en' : detected ? 'auto' : locale;
   const voiceSource = !diff && (language === 'en' || language === 'zh')
     ? protectedText ?? protectedEditorialProse(text) : null;
-  const proof = voiceSource && voiceProof(text, voiceSource.prose, voiceSource.quotes, voiceSource.artifacts, language === 'zh');
   if (voiceSource && !hardOnly && register !== 'fiction') {
+    for (const frame of editorialFrames(text, voiceSource.prose, language === 'zh', technical)) {
+      const cue = structuralMatch(frame.ruleId, frame.start, frame.end);
+      if (frame.suggestion) cue.suggestion = frame.suggestion;
+      structural.push(cue);
+    }
     for (const { ruleId, start, end } of voiceCues(text, voiceSource.prose, language === 'zh')) {
       const cue = structuralMatch(ruleId, start, end);
       if (language === 'zh') cue.suggestion = structureById[ruleId].guidanceZh ?? cue.suggestion;
@@ -262,7 +267,8 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   }
   const chineseDashes: Match[] = [];
   const inChinese = chinesePunctuationContext(text, ruleLocale);
-  const cadence = native ? nativeCadence(text, prose, native) : null;
+  const profile = native ?? (language === 'zh' ? 'zh' : null);
+  const cadence = profile ? nativeCadence(text, prose, profile) : null;
   for (const part of prose) {
     const lexical = native && !hardOnly && register !== 'fiction' ? nativeLexical(part.text, part.start, native, technical) : [];
     matches.push(...lexical);
@@ -353,7 +359,7 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   const variance = cadence ? cadence.variance : lengths.length < 2 ? null
     : lengths.reduce((sum, sentence) => sum + (sentence.words - mean) ** 2, 0) / lengths.length;
   const uniform = cadence?.uniform ?? (lengths.length >= 3 && variance !== null && variance <= 2);
-  if (native === 'zh' && cadence?.metrics.status === 'insufficient_length') {
+  if (profile === 'zh' && cadence?.metrics.status === 'insufficient_length') {
     for (let i = structural.length - 1; i >= 0; i--) {
       if (structureById[structural[i].ruleId].weight === 'cadence' && structural[i].ruleId !== 'native-zh-bold') structural.splice(i, 1);
     }
@@ -393,9 +399,24 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
       matches.push(...unclaimedChineseDashes);
     }
   }
-  const repeated = native === 'zh' && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 &&
+  const scored = matches.filter(match => !match.coveredBy);
+  const count = (category: Category) => scored.filter(match => match.category === category).length;
+  const transitions = count('transition');
+  const vocabulary = count('vocabulary') + count('chinese');
+  const clichés = transitions + vocabulary;
+  const punctuation = matches.filter(match => match.category === 'punctuation').length;
+  const requiredCleanup = invisible.filter(match => match.replacement !== undefined).length;
+  const structurePoints = (key: StructuralMatch['ruleId']) => preset[structureById[key].weight];
+  // Count independent owners only. Cadence alone says nothing about evidence.
+  const recurring = !hardOnly && register !== 'fiction' && clichés + owners.accepted.filter(
+    cue => !cue.coveredBy && structureById[cue.ruleId].weight !== 'cadence').length >= 2;
+  const proof = voiceSource && voiceProof(voiceSource.prose, voiceSource.quotes, voiceSource.artifacts, language === 'zh', recurring);
+  // A few similarly sized sentences in a first-person note are weak
+  // evidence of monotony. Keep the statistic, omit the editing suggestion.
+  const firstPersonNote = lengths.length < 6 && !!proof?.personalStanceCount && proof.anchorCount >= 2;
+  const repeated = profile === 'zh' && (cadence?.metrics.bigrams?.repetitionRate ?? 0) > 0.78 &&
     (cadence?.metrics.trigrams?.repetitionRate ?? 0) > 0.7;
-  if (!hardOnly && (uniform || repeated) && (!contextual || native) && (!native || preset.cadence)) {
+  if (!hardOnly && ((uniform && !firstPersonNote) || repeated) && (!contextual || profile) && (!profile || preset.cadence)) {
     // Sentence-length uniformity is a document statistic. Anchor it to an
     // unclaimed sentence so the highlight does not obscure a lexical edit.
     const conflicts = matches.concat(owners.accepted).sort((a, b) => a.start - b.start);
@@ -406,22 +427,14 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
     });
     if (sentence) {
       const cue = structuralMatch(repeated ? 'native-zh-ngram' : 'uniform-rhythm', sentence.start, sentence.start + sentence.text.trimEnd().length);
-      if (native && !repeated) {
-        cue.label = { zh: '句长接近', ja: '文の長さの偏り', es: 'Longitud de frase uniforme', fr: 'Longueur des phrases uniforme', de: 'Gleich lange Sätze' }[native];
-        cue.reason = nativeCopy[native].rhythm;
-        cue.suggestion = nativeCopy[native].revise;
+      if (profile && !repeated) {
+        cue.label = { zh: '句长接近', ja: '文の長さの偏り', es: 'Longitud de frase uniforme', fr: 'Longueur des phrases uniforme', de: 'Gleich lange Sätze' }[profile];
+        cue.reason = nativeCopy[profile].rhythm;
+        cue.suggestion = nativeCopy[profile].revise;
       }
       owners.accepted.push(cue);
     }
   }
-  const scored = matches.filter(match => !match.coveredBy);
-  const count = (category: Category) => scored.filter(match => match.category === category).length;
-  const transitions = count('transition');
-  const vocabulary = count('vocabulary') + count('chinese');
-  const clichés = transitions + vocabulary;
-  const punctuation = matches.filter(match => match.category === 'punctuation').length;
-  const requiredCleanup = invisible.filter(match => match.replacement !== undefined).length;
-  const structurePoints = (key: StructuralMatch['ruleId']) => preset[structureById[key].weight];
   const scoredStructure = owners.accepted.filter(match => !match.coveredBy);
   const structuralWeight = scoredStructure.reduce((sum, match) => sum + structurePoints(match.ruleId), 0);
   const structuralByWeight = (key: typeof editorialRules.structural[number]['weight']) => scoredStructure.reduce((sum, match) =>
@@ -435,8 +448,8 @@ export function auditAiTells(text: string, locale: Locale = 'auto', expanded = f
   };
   const naturalness = summarizeNaturalness({
     directness: transitions * preset.lexical * 3 + structuralByWeight('setup') * 4,
-    rhythm: structuralByWeight('cadence') * 4 + (!hardOnly && !contextual && !native && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
-    specificity: vocabulary * preset.lexical * 3,
+    rhythm: structuralByWeight('cadence') * 4 + (!hardOnly && !contextual && !profile && !firstPersonNote && uniform && !owners.accepted.some(match => match.ruleId === 'uniform-rhythm') ? preset.cadence * 4 : 0),
+    specificity: vocabulary * preset.lexical * 3 + (recurring && proof?.nudge ? 15 : 0),
     structure: (structuralByWeight('structure') + structuralByWeight('steps') + structuralByWeight('engagement')) * 4,
     cleanliness: requiredCleanup * 10 + weights.punctuation * 4,
   }, words > 0 || diff && scoredStructure.length > 0);

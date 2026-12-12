@@ -48,3 +48,34 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     });
   }
 }
+
+const zcode = require('node:fs').readFileSync(join(__dirname, 'fixtures/zcode-zh.txt'), 'utf8').trim();
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+  test(`Chinese article frames and editing suggestions · ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(process.env.R121_PREVIEW || '/');
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Source text' }).fill(zcode);
+    await page.getByRole('button', { name: /X-Ray Highlight/ }).click();
+    await expect(page.locator('#editorial-language')).toHaveAttribute('data-language', 'zh');
+    const panel = page.locator('.voice-proof');
+    await expect(panel).toContainText('暂未检测到');
+    const capture = async (name, target) => {
+      await page.evaluate(() => document.fonts.ready);
+      await target.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      if (output) await page.screenshot({ path: join(output, `zcode-${width}-${name}.png`), animations: 'disabled' });
+    };
+    const marks = id => page.locator(`#xray-output [data-rule="${id}"]`);
+    await expect(marks('zh-couplet')).toHaveCount(3);
+    await expect(marks('zh-manual-list')).toBeVisible();
+    await expect(marks('uniform-rhythm')).toBeVisible();
+    await marks('zh-callback').click();
+    await expect(page.locator('[data-tell-detail]')).toContainText('直接亮明');
+    await capture('hits', width === 390 ? marks('zh-callback') : marks('zh-couplet').nth(1));
+    await panel.locator('summary').click();
+    const hints = panel.locator('ol');
+    for (const hint of ['最重要的一项','具体影响','直接亮明']) await expect(hints).toContainText(hint);
+    await capture('hints', hints);
+  });
+}

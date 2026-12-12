@@ -23,7 +23,7 @@ const tableRow = /^[ \t]*\|[^\r\n]*\|[ \t]*$|^[ \t]*[^\r\n|]+\|[^\r\n]*(?=\r?\n[
 const evidence = /\d|\b(?:for example|for instance|measured|benchmark|logs? show)\b|例如|譬如|实测|實測|日志显示|日誌顯示/u;
 const abstractZh = /显著提升|顯著提升|大幅优化|大幅優化|全面改善|有效赋能|有效賦能|持续增强|持續增強/u;
 const abstractEn = /\b(?:(?:significantly|substantially|dramatically) (?:improv(?:e|es|ed|ing)|enhanc(?:e|es|ed|ing)|optimiz(?:e|es|ed|ing))|drive[sn]? meaningful (?:change|growth)|unlock[sn]? new possibilities)\b/i;
-const zhContrast = /(?:不是[^。！？；!?]{1,60}?而是|并非[^。！？；!?]{1,60}?而是|並非[^。！？；!?]{1,60}?而是|不在[于於][^。！？；!?]{1,60}?而在[于於]|表面[^。！？；!?]{1,60}?实则|表面[^。！？；!?]{1,60}?實則|[与與]其[说說][^。！？；!?]{1,60}?不如[说說])[^。！？；!?]{1,45}/gu;
+const zhContrast = /(?:不只是[^。！？；!?]{1,60}?更是|不是[^。！？；!?]{1,60}?而是|并非[^。！？；!?]{1,60}?而是|並非[^。！？；!?]{1,60}?而是|不在[于於][^。！？；!?]{1,60}?而在[于於]|表面[^。！？；!?]{1,60}?实则|表面[^。！？；!?]{1,60}?實則|[与與]其[说說][^。！？；!?]{1,60}?不如[说說])[^。！？；!?]{1,45}/gu;
 const enContrast = /\b(?:not(?: just| only)?|isn['’]t just)[^.!?]{1,100}?(?:,\s*but|[—–;]\s*(?:but|it['’]s|it is)|,\s*it['’]s)\b[^.!?]{1,80}/gi;
 const question = /[?？]+$/u;
 const sequence = /\b(?:first|second|finally)\b|首先|其次|先[^。！？\r\n]{1,32}?(?:再|然后|然後)/iu;
@@ -200,9 +200,9 @@ export function inspectEditorialStructure(text: string, prose: readonly Part[], 
         continue;
       }
       for (const hit of value.matchAll(zh ? zhContrast : enContrast)) {
-        const formula = paragraphStart(start) && !specific && (zh
+        const formula = !specific && (zh && /^[与與]其[说說]/u.test(hit[0]) || paragraphStart(start) && (zh
           ? /^(?:真正(?:重要|关键|關鍵)的)?不是.{1,50}而是.{0,30}(?:价值|價值|未来|未來|变革|變革|可能性)/u.test(value)
-          : /^it(?:['’]s| is) not just\b.*?—\s*it(?:['’]s| is)\b.*\b(?:future|transformation|possibilities|paradigm|a new way)\b/i.test(value));
+          : /^it(?:['’]s| is) not just\b.*?—\s*it(?:['’]s| is)\b.*\b(?:future|transformation|possibilities|paradigm|a new way)\b/i.test(value)));
         contrasts.push({ ruleId: zh ? 'zh-contrast' : 'en-contrast', start: start + hit.index,
           end: start + hit.index + hit[0].length, formula });
       }

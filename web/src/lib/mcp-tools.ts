@@ -128,8 +128,13 @@ export const mcpTools = [
     object({ contentType: { type: 'string', enum: contentTypes }, language: languageSchema, intensity: intensitySchema }, []),
     args => clarifyCleanupGoal(args as CleanupGoal), 'audit'),
   defineTool('audit_multilingual_text', 'Audit multilingual text', 'Audit native writing cues and cadence in English, Chinese, Japanese, Spanish, French or German. Returns source spans and rewrite suggestions.',
-    object({ text: textSchema, language: { ...languageSchema, default: 'auto' }, register: editorialRegisterSchema, intensity: intensitySchema }, ['text']),
-    ({ text, language, register, intensity }) => auditMultilingualText(text as string, language as LanguageOption, register as Register, intensity as CleanupIntensity), 'audit'),
+    object({ text: textSchema, language: { ...languageSchema, default: 'auto' }, register: editorialRegisterSchema, intensity: intensitySchema,
+      mode: { type: 'string', enum: editorialModes, description: 'Alias for intensity. safe means balanced, deep means deep.' } }, ['text']),
+    ({ text, language, register, intensity, mode }) => {
+      const alias = mode === 'safe' ? 'balanced' : mode;
+      if (alias && intensity && alias !== intensity) throw new InvalidArguments('Conflicting mode and intensity. Supply intensity alone.');
+      return auditMultilingualText(text as string, language as LanguageOption, register as Register, (intensity ?? alias) as CleanupIntensity);
+    }, 'audit'),
 ];
 
 function batchAudit(documents: { name: string; text: string }[], locale: Locale, language?: LanguageOption) {

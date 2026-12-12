@@ -128,6 +128,13 @@ assert.equal(web.analyze('First, define the goal.\nSecond, pick the metric.\nThi
 assert.equal(web.analyze('First prize went to Alice. Second prize went to Bob. Finally, the prizes were distributed.').scaffoldChains, 0, '序数词修饰名词(first prize)不应成链');
 checks += 5;
 
+const zcode = readFileSync(new URL('../../web/scripts/fixtures/zcode-zh.txt', import.meta.url), 'utf8').trim();
+const article = ext.auditMultilingualText(zcode);
+assert.deepEqual(article, web.auditMultilingualText(zcode));
+assert.ok(article.matches.some(m => m.ruleId === 'zh-manual-list'));
+assert.ok(article.voiceProof.nudge);
+checks += 3;
+
 // 4. 打包完整性:popup.js 内联了全部启用句式规则;popup.html 引用 popup.js;manifest 引用的图标存在。
 const popupJs = readFileSync(new URL('../popup.js', import.meta.url), 'utf8');
 for (const id of ['EN01', 'EN02', 'EN05', 'EN08', 'EN10', 'ZH01', 'ZH02', 'ZH04', 'ZH05', 'ZH06']) {
